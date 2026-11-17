@@ -333,7 +333,7 @@ def weaken(asm_in, asm_out, names, tag):
 # and they only reserve space (.ds) in an area of uninitialized data. A removed function that is still named
 # leaves an undefined global, which stops the link (the assembler takes undefined symbols as external). Functions
 # that only SDCC's library calls are not named in the objects: DCE_KEEP and --dce-keep keep them.
-DCE_KEEP = ("putchar", "getchar", "_sdcc_external_startup")
+DCE_KEEP = ("putchar", "getchar", "__sdcc_external_startup")
 FUNC_RE = re.compile(r"^;\s+function (\S+)\s*$")
 AREA_RE = re.compile(r"^\s*\.area\s+(\w+)")
 CODE_AREA_RE = re.compile(r"^CSEG(_|$)")

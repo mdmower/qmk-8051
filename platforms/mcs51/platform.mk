@@ -60,7 +60,7 @@ CFLAGS += -DF_CPU=$(F_CPU)
 CFLAGS += -include $(PLATFORM_COMMON_DIR)/sdcc_compat.h
 
 # Functions that nothing calls are removed at the link (sdcc_cc.py); MCS51_DCE = no keeps them. MCS51_DCE_KEEP:
-# names of C functions that only SDCC's library calls, besides putchar, getchar and _sdcc_external_startup.
+# names of C functions that only SDCC's library calls, besides putchar, getchar and __sdcc_external_startup.
 MCS51_DCE ?= yes
 ifeq ($(strip $(MCS51_DCE)), no)
     LDFLAGS += --no-dce
