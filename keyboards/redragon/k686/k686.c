@@ -80,10 +80,3 @@ void housekeeping_task_kb(void) {
 
     housekeeping_task_user();
 }
-
-/* No key scan: the matrix rows are also the LED columns, and this firmware does not drive the LED matrix yet. */
-void matrix_init_custom(void) {}
-
-bool matrix_scan_custom(matrix_row_t current_matrix[]) {
-    return false;
-}
