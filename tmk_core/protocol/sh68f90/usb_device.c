@@ -553,9 +553,10 @@ MCS51_ISR(usb_isr, INT_NO_USB) {
 
 #pragma restore
 
-/* The USB module's 3.3 V regulator is turned on 500 us before the module (datasheet 8.1). The USB interrupt is at the
- * highest of the four priority levels, so that the other interrupt handlers do not delay it. The 1.5 kOhm pull-up
- * on D+ is connected last: from then on the host sees the device. */
+/* The USB module's 3.3 V regulator is turned on 500 us before the module (datasheet 8.1). The USB interrupt is at
+ * level 1 of the four priority levels, so that handlers with a deadline, such as an LED matrix's, run before it;
+ * until the handler has served an endpoint, the controller answers the host with NAK. The 1.5 kOhm pull-up on D+ is
+ * connected last: from then on the host sees the device. */
 void usb_device_init(void) {
 #if !defined(SERIAL_NUMBER) && (defined(SERIAL_NUMBER_USE_HARDWARE_ID) && SERIAL_NUMBER_USE_HARDWARE_ID == TRUE)
     set_serial_number_descriptor();
@@ -564,7 +565,7 @@ void usb_device_init(void) {
     wait_us(500);
     USBCON = bENUSB;
     usb_bus_reset();
-    IPH1 |= bPUSBH;
+    IPH1 &= ~bPUSBH;
     IPL1 |= bPUSBL;
     IEN1 |= bEUSB;
     USBCON |= bSW1CON;
