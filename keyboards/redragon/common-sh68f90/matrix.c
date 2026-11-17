@@ -5,7 +5,7 @@
 
 _Static_assert(MATRIX_ROWS == LED_PWM_COLUMNS, "one LED column per matrix row");
 
-/* The PWM0 interrupt handler drives the matrix rows (the LED columns), so it also reads the keys. */
+/* The PWM0 interrupt handler (led_pwm.c) drives the matrix rows (the LED columns), so it also reads the keys. */
 void matrix_init_custom(void) {
     led_pwm_init();
 }

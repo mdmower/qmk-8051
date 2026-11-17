@@ -158,6 +158,6 @@ The code flash store is at 0xEA00–0xEDFF in the `default` keymap and at 0xDE00
     - The matrix rows are also the LED columns: an LED is lit while its matrix row is driven low.
     - The six key rows are driven by red, green, and blue PWM channels on P1.0–P1.5, P2.0–P2.5, and P3.0–P3.5. LED row r on matrix row n is the LED of the key in matrix row n, column r.
     - The 17 side lights are a seventh LED row on P7.5–P7.7, on matrix rows 0–16.
-    - The keys are read in the PWM0 interrupt, once per matrix row ([led_pwm.c](led_pwm.c)).
+    - The keys are read in the PWM0 interrupt, once per matrix row ([led_pwm.c](../common-sh68f90/led_pwm.c)).
 - Indicator LEDs, active low: Num Lock P0.4, Caps Lock P0.3, Scroll Lock P0.2, and Win Lock P4.7.
 - P5.5 and P5.6 are not used.

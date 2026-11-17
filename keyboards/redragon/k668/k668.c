@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "k668.h"
-#include "led_pwm.h"
+#include "keyboards/redragon/common-sh68f90/led_pwm.h"
 #ifdef EEPROM_SH68F90_CODE_FLASH
 #    include "eeprom_sh68f90_code_flash.h"
 #endif
@@ -115,6 +115,15 @@ bool shutdown_kb(bool jump_to_bootloader) {
     }
     led_pwm_stop();
     return true;
+}
+
+/* The LEDs and the key scan off while the MCU is powered down in USB suspend; the keys wake it (led_pwm.h). */
+void sh68f90_sleep_enter_kb(bool key_wake) {
+    led_pwm_sleep(key_wake);
+}
+
+void sh68f90_sleep_exit_kb(void) {
+    led_pwm_wake();
 }
 
 static bool suspended = false;
