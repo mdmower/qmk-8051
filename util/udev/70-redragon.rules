@@ -1,48 +1,58 @@
-# Redragon keyboards with an Evision CH555-family 8051 (K580 RGB: VS11K33A; K552RGB-2, K551RGB-1, K582RGB,
-# K589RGB: VS11K28A) and the K668 (Sinowealth SH68F90A): user access to the hidraw and USB device nodes that
-# evision_dump.py, evision_flash.py, sinowealth_flash.py and VIA use.
+# User access to the hidraw nodes of Redragon keyboards that evision_dump.py, evision_flash.py, sinowealth_flash.py, and
+# VIA open. Install the rules with:
 #   sudo cp util/udev/70-redragon.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload && sudo udevadm trigger
-# The 70- prefix matters: uaccess tags must be applied before 73-seat-late.rules.
+# Each rule grants the node to the plugdev group and, through the uaccess tag, to the user of the active local session.
+# The uaccess tag must be set before 73-seat-late.rules, hence the file name begins with 70-.
 #
-# The hidraw rules match the node's DEVPATH (e.g. .../1-2.2:1.1/0003:320F:5000.000F/hidraw/hidraw14), so a rule
-# can select a single USB interface. HID device names use upper-case hex.
+# The rules match the DEVPATH of the node, for example .../1-2.2:1.1/0003:320F:5000.000F/hidraw/hidraw14. In this
+# DEVPATH, ":1.1" is configuration 1, interface 1, so a rule can grant a single USB interface. The DEVPATH has the USB
+# IDs in upper-case hex.
 
-# Stock firmware of the CH555-family keyboards (320f:5000), interface 1 only: the Evision vendor collection (usage
-# page 0xFF1C, usage 0x92), used for the flash dump and for bootloader entry. This interface also carries the NKRO
-# keyboard report (report ID 1), so a process with access to this node can read keystrokes. Interface 0 (the boot
-# keyboard) stays root-only. Remove this rule once the stock firmware is no longer in use.
+# Keyboards with an Evision CH555-family MCU: K551RGB-1, K552RGB-2, K580 RGB, K582RGB, and K589RGB. These rules are
+# sufficient when QMK is flashed through the Evision OEM bootloader. To flash through the WCH ISP bootloader, also
+# install 70-wch-isp.rules.
+
+# Stock firmware (320f:5000), interface 1 only. The Evision vendor collection of interface 1 (usage page 0xFF1C, usage
+# 0x92) receives the commands for flash dump and bootloader entry. Interface 1 also sends the NKRO keyboard report
+# (report ID 1), so processes with access to this node can read keystrokes. Interface 0, the boot keyboard, stays
+# root-only. This rule can be removed when you no longer need to interact with stock firmware.
 KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:320F:5000.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 
-# Evision OEM bootloader (firmware update mode). It reports no keystrokes, so all of its HID nodes are granted.
+# Evision OEM bootloader (0c45:7687). The bootloader does not send keystrokes, so the rule grants every hidraw node of
+# the device.
 KERNEL=="hidraw*", DEVPATH=="*/0003:0C45:7687.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 
-# QMK on the K580 (5244:0580), interface 1 only: raw HID (usage page 0xFF60, usage 0x61), used by VIA. It carries
-# no keystrokes: interface 0 (boot keyboard) and interface 2 (NKRO and media keys) stay root-only.
-KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:5244:0580.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
-# QMK on the K552 (5244:0552), interface 1 only, as above.
-KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:5244:0552.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
-# QMK on the K551 (5244:0551), interface 1 only, as above.
+# QMK on the K551, K552, K580, K582, and K589, interface 1 only. The product ID is the model number, for example
+# 5244:0580 for the K580. Interface 1 is raw HID (usage page 0xFF60, usage 0x61) and does not send keystrokes. VIA and
+# evision_flash.py open interface 1. Interface 0 (the boot keyboard) and interface 2 (NKRO and media keys) stay
+# root-only.
 KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:5244:0551.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
-# QMK on the K582 (5244:0582), interface 1 only, as above.
+KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:5244:0552.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:5244:0580.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:5244:0582.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
-# QMK on the K589 (5244:0589), interface 1 only, as above.
 KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:5244:0589.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 
-# Redragon K668 stock firmware (258a:0049), interface 1 only: its vendor feature reports, one of which starts the ISP
-# bootloader. This interface also carries the NKRO keyboard and mouse reports, so a process with access to this node
-# can read keystrokes. Interface 0 (the boot keyboard) stays root-only. Other keyboards use the same ID. Remove this
-# rule once the stock firmware is no longer in use.
+# Keyboards with a Sinowealth SH68F90A MCU: K668 and K686. Images are flashed through the Sinowealth ISP bootloader, so
+# you also need to install 70-sinowealth-isp.rules.
+
+# Stock firmware of the K668 (258a:0049) and the K686 (258a:010c), interface 1 only. sinowealth_flash.py sends the
+# feature report 05 75 to this interface to start the ISP bootloader. Interface 1 also sends the NKRO keyboard and mouse
+# reports, so processes with access to this node can read keystrokes. Interface 0, the boot keyboard, stays root-only.
+# Other keyboards use these IDs as well; the rules grant their interface 1. These rules can be removed when you no
+# longer need to interact with stock firmware.
 KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:258A:0049.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:258A:010C.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 
-# Sinowealth ISP bootloader of the K668 (0603:1020). It reports no keystrokes. Its interface declares no endpoint,
-# so the kernel's HID driver does not bind to it and it has no hidraw node: this rule grants the USB device node,
-# which sinowealth_flash.py opens.
-SUBSYSTEMS=="usb", ATTRS{idVendor}=="0603", ATTRS{idProduct}=="1020", MODE="0660", GROUP="plugdev", TAG+="uaccess"
-
-# QMK on the K668 (5244:0668). Interface 1: raw HID, used by VIA; it carries no keystrokes. Interface 0: the
-# keyboard interface, which also carries the feature report with which sinowealth_flash.py starts the ISP
-# bootloader, so a process with access to this node can read keystrokes. Without the interface 0 rule, start the
-# bootloader with Fn+Esc, or hold Esc while plugging in the keyboard, before sinowealth_flash.py flash.
+# QMK on the K668 (5244:0668) and the K686 (5244:0686), interface 1. Images with VIA have this raw HID interface (usage
+# page 0xFF60, usage 0x61), which VIA opens. Interface 1 does not send keystrokes.
 KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:5244:0668.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+KERNEL=="hidraw*", DEVPATH=="*:1.1/0003:5244:0686.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+
+# QMK on the K668 (5244:0668) and the K686 (5244:0686), interface 0. Interface 0 is the keyboard interface and also
+# receives the feature report 05 75, with which sinowealth_flash.py starts the ISP bootloader. Processes with access to
+# this node can read keystrokes. Without these two rules, sinowealth_flash.py cannot automatically reboot your keyboard
+# to the bootloader, but you can still do that manually by pressing Fn+Esc, or by holding Esc while you plug in the
+# keyboard.
 KERNEL=="hidraw*", DEVPATH=="*:1.0/0003:5244:0668.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+KERNEL=="hidraw*", DEVPATH=="*:1.0/0003:5244:0686.*", MODE="0660", GROUP="plugdev", TAG+="uaccess"

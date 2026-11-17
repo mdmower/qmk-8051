@@ -1,0 +1,9 @@
+# User access to the USB device node of the Sinowealth ISP bootloader (0603:1020), which sinowealth_flash.py opens.
+# Install the rule with:
+#   sudo cp util/udev/70-sinowealth-isp.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+# The rule grants the node to the plugdev group and, through the uaccess tag, to the user of the active local session.
+# The uaccess tag must be set before 73-seat-late.rules, hence the file name begins with 70-.
+#
+# The bootloader does not have a hidraw node, so the rule grants only the USB device node.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="0603", ATTRS{idProduct}=="1020", MODE="0660", GROUP="plugdev", TAG+="uaccess"

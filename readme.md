@@ -43,11 +43,18 @@ This root readme covers information common to all of the above keyboards. See th
     ```sh
     groups # Verify output includes: plugdev
 
+    # Redragon keyboards
     sudo cp util/udev/70-redragon.rules /etc/udev/rules.d/
+
+    # Sinowealth ISP bootloader (only needed if your keyboard has an SH68F90A MCU)
+    sudo cp util/udev/70-sinowealth-isp.rules /etc/udev/rules.d/
+
+    # WCH ISP bootloader (only needed if your keyboard has a CH555 MCU and you want to remove the Evision bootloader)
+    sudo cp util/udev/70-wch-isp.rules /etc/udev/rules.d/
+
+    # Reload rules
     sudo udevadm control --reload && sudo udevadm trigger
     ```
-
-    The udev rules grant access to the stock firmware's vendor interface, the bootloader, and QMK's raw HID interface, which VIA uses. For SH68F90A keyboards, they also grant access to QMK's keyboard interface (interface 0), through which `util/sinowealth_flash.py` asks QMK to reboot to the bootloader.
 
 - On Windows, install Python from [python.org](https://www.python.org/downloads/windows/) or the Microsoft Store. No additional drivers are needed. Windows blocks some of the operations needed when using an unsigned version of Python, for example those installed by `uv`. Make sure no Redragon software is running when you back up and flash, as it uses the same interface as the scripts.
 
@@ -223,7 +230,7 @@ The script writes only the firmware region of the backup (0x0000–0xEFFF). The 
 
 The CH555 has a second bootloader, from WCH, the maker of the chip. It is at 0xF400, outside the range that the Evision bootloader erases, and it can write all of 0x0000–0xEFFF. An image you flash through it starts at 0x0000 instead of 0x2800, so it has about 10 KB more room. The first flash through the WCH bootloader erases the Evision bootloader together with the stock firmware. From then on, a dump of your keyboard's original flash is the only copy of the Evision bootloader you have, and flashing that dump is the only way to restore it.
 
-This is for people who want more space for their own keymap and accept a keyboard with only an ISP bootloader. The switch and the return to stock have been tested on a K580RGB and a K582RGB. The scripts run on Linux only: they reach the WCH bootloader through usbfs, which has no Windows counterpart. Additional udev rules (beyond those described in [Requirements](#requirements)) must be installed:
+This is for people who want more space for their own keymap and accept a keyboard with only an ISP bootloader. The switch and the return to stock have been tested on a K580RGB and a K582RGB. The scripts run on Linux only: they reach the WCH bootloader through usbfs, which has no Windows counterpart. The `70-wch-isp.rules` udev rule mentioned in [Requirements](#requirements) must be installed:
 
 ```sh
 sudo cp util/udev/70-wch-isp.rules /etc/udev/rules.d/
