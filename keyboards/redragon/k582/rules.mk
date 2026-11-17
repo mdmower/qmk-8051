@@ -1,4 +1,4 @@
-include keyboards/redragon/common/redragon_ch555.mk
+include keyboards/redragon/common-ch555/redragon_ch555.mk
 
 # Fsys 32 MHz, as the stock firmware V0107. The LED frame, and with it the key sampling period, is 270336 clocks:
 # 8.4 ms at 32 MHz.

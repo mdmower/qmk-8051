@@ -185,5 +185,5 @@ The code flash store starts at 0xDF40 in the `via` and `macro` keymaps and at 0x
     - LED row n on common line c is the LED of the key in matrix row n, column c (rows 0–6).
     - LED row 7 on common lines 0–15 drives the side lights.
     - G1–G5 (white), Rec and the media keys (red) have one LED each, on the red row.
-    - The keys are read in the LED controller's interrupt, on each common line ([led_dma.c](../common/led_dma.c)).
+    - The keys are read in the LED controller's interrupt, on each common line ([led_dma.c](../common-ch555/led_dma.c)).
 - The stock firmware 1.04 runs at 32 MHz.

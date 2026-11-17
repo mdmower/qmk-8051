@@ -118,6 +118,6 @@ From static analysis of the stock firmware V0107:
     - LED row n on common line c is the LED of the key in matrix row n, column c.
     - LED row 7 is Num Lock (common line 8, green) plus Caps Lock, Win Lock, and Scroll Lock (common line 9: red, green, and blue).
     - The K589 has no Win Lock LED; the firmware sets it anyway.
-    - The keys are read in the LED controller's interrupt, on each common line ([led_dma.c](../common/led_dma.c)).
+    - The keys are read in the LED controller's interrupt, on each common line ([led_dma.c](../common-ch555/led_dma.c)).
 - No GPIO indicators, roller, or side lights; nothing on P5 or P7.
 - The stock firmware runs at 32 MHz.

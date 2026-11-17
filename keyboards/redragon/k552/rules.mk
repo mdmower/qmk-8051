@@ -1,4 +1,4 @@
-include keyboards/redragon/common/redragon_ch555.mk
+include keyboards/redragon/common-ch555/redragon_ch555.mk
 
 # Fsys 32 MHz, the highest of the clock settings (12, 16, 24, 32 MHz); the K552 stock firmware V0101 runs at 48 MHz,
 # which the CH555 datasheet (8.2.2) lists for tests only. The LED frame, and with it the key sampling period, is

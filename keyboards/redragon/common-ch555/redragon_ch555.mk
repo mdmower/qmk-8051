@@ -3,7 +3,7 @@
 #
 # The CH555 LED controller drives the matrix columns (its COM pins), so its interrupt (led_dma.c) reads the key rows
 # and matrix.c takes them from there (matrix_pins.custom_lite in keyboard.json).
-VPATH += keyboards/redragon/common
+VPATH += keyboards/redragon/common-ch555
 SRC += led_dma.c led_fx.c matrix.c
 # The LED interrupt handler's declaration, for SDCC's vector table
 MCS51_ISR_HEADERS += led_dma.h

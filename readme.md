@@ -394,7 +394,7 @@ qmk compile -kb redragon/k580 -km default -e SERIAL_NUMBER=RDK580RGB00000000000
 
 ### Adding a Redragon keyboard
 
-- CH555 keyboards: the `rules.mk` of a keyboard with the CH555's LED controller can include [keyboards/redragon/common/redragon_ch555.mk](keyboards/redragon/common/redragon_ch555.mk) at the top. The K552 is the smaller example to start from.
+- CH555 keyboards: the `rules.mk` of a keyboard with the CH555's LED controller can include [keyboards/redragon/common-ch555/redragon_ch555.mk](keyboards/redragon/common-ch555/redragon_ch555.mk) at the top. The K552 is the smaller example to start from.
 - SH68F90A keyboards: the [K668](keyboards/redragon/k668/) is the example to start from. Its LED driver also scans the key matrix, so a keyboard with different wiring would need its own scanner and LED driver.
 
 ### History and credits

@@ -1,4 +1,4 @@
-include keyboards/redragon/common/redragon_ch555.mk
+include keyboards/redragon/common-ch555/redragon_ch555.mk
 
 # Fsys 32 MHz, as stock 1.04 (CH555 default here: 24 MHz). The LED frame, and with it the key sampling period,
 # is 304128 clocks: 9.5 ms at 32 MHz, 12.7 ms at 24 MHz.
