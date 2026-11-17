@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "led_pwm.h"
-#include "keyboards/redragon/common/led_fx.h"
+#include "keyboards/redragon/common-sh68f90/led_fx.h"
 #include "mcs51_isr.h"
 #include "usb_device.h"
 

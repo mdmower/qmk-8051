@@ -5,7 +5,7 @@ KEYBOARD_SHARED_EP = yes
 # matrix.c takes them from there (matrix_pins.custom_lite in keyboard.json).
 SRC += led_pwm.c matrix.c
 # Lighting effects
-SRC += keyboards/redragon/common/led_fx.c
+SRC += keyboards/redragon/common-sh68f90/led_fx.c
 # The declarations of the PWM0 and INT4 interrupt handlers, for SDCC's vector table
 MCS51_ISR_HEADERS += led_pwm.h
 
