@@ -29,6 +29,9 @@ Safety:
     0x10FE-0x1107 and at the same offset of the other 8 KB blocks, Sinowealth), nothing at or above 0xF000 (the
     firmware region of a full 64 KB backup is used), and the jump into the ISP bootloader (clr EA, mov B,#0xA5,
     mov A,#0x5A, ljmp 0xFF00) somewhere in the image, so that a flashed image that starts can enter ISP mode again.
+    A full 64 KB backup with a known ISP bootloader at 0xF000 is a board's own firmware, and its reserved ranges are
+    not checked: a vendor firmware can keep data there (the K686 stock firmware has key-table entries at
+    0xD0F0-0xD107), and only code there fails.
   * Before the erase, reads the bootloader's first page and checks its first instructions: the transfer report, its page
     size, and the bootloader are checked before anything is written.
   * After the write, reads 0x0000-0xEFFF back and compares it with the image; 55 (enable) and 5A (reboot) are sent only
@@ -40,7 +43,8 @@ Safety:
 Linux (hidraw, usbfs, and sysfs) and Windows (hid.dll and SetupAPI, in hid_win.py). Python standard library only. On
 Linux, the bootloader has no hidraw node: its interface descriptor declares no endpoint (bNumEndpoints 0, although an
 interrupt endpoint descriptor follows), so the kernel's HID driver does not bind to it. The tool sends its reports as
-HID class requests on endpoint 0 through usbfs (/dev/bus/usb), which needs the udev rule for the USB device 0603:1020.
+HID class requests on endpoint 0 through usbfs (/dev/bus/usb), which needs the udev rule in
+util/udev/70-sinowealth-isp.rules.
 
 Usage:
   python3 -I util/sinowealth_flash.py status                         # current keyboard mode
@@ -71,8 +75,8 @@ USBDEVFS_CLAIMINTERFACE = _ioc(2, ord('U'), 15, 4)
 USBDEVFS_RELEASEINTERFACE = _ioc(2, ord('U'), 16, 4)
 CONTROL_TIMEOUT_MS = 5000
 
-STOCK_IDS = {(0x258a, 0x0049): "stock firmware"}
-QMK_IDS = {(0x5244, 0x0668): "QMK K668"}
+STOCK_IDS = {(0x258a, 0x0049): "stock firmware", (0x258a, 0x010c): "stock firmware"}
+QMK_IDS = {(0x5244, 0x0668): "QMK K668", (0x5244, 0x0686): "QMK K686"}
 ISP_IDS = {(0x0603, 0x1020): "ISP bootloader"}
 APP_IDS = {**STOCK_IDS, **QMK_IDS}
 ALL_IDS = {**APP_IDS, **ISP_IDS}
@@ -98,7 +102,7 @@ APP_TIMEOUT = 30                         # seconds to wait for the firmware afte
 ERASE_SETTLE = 2.0                       # seconds after the erase before the next command
 
 KNOWN_BOOTLOADERS = {   # MD5 of the 4 KB bootloader -> label
-    "3e0ebd0c440af5236d7ff8872343f85d": "SH68F90 ISP bootloader 3e0ebd0c (on the K668)",
+    "3e0ebd0c440af5236d7ff8872343f85d": "SH68F90 ISP bootloader 3e0ebd0c (on the K668 and the K686)",
     "2d169670eae0d36eae8188562c1f66e8": "SH68F90 ISP bootloader 2d169670",
     "cfc8661da8c9d7e351b36c0a763426aa": "SH68F90 ISP bootloader cfc8661d",
 }
@@ -165,6 +169,7 @@ def load_image(path):
     if full and not raw[FW_SIZE:].startswith(BOOT_PROLOGUE):
         raise SystemExit("%s: data at 0x%X and above, but no ISP bootloader there: not a backup of this flash"
                          % (path, FW_SIZE))
+    backup = full and hashlib.md5(bytes(raw[FW_SIZE:])).hexdigest() in KNOWN_BOOTLOADERS
     img = bytes(raw[:FW_SIZE]) + bytes(FW_SIZE - min(len(raw), FW_SIZE))
     used = len(img.rstrip(b"\x00"))
     if img[0] != 0x02:
@@ -184,12 +189,13 @@ def load_image(path):
         raise SystemExit("%s: no jump into the ISP bootloader (%s) in the image; after a flash the board could not "
                          "enter ISP mode again" % (path, ISP_JUMP.hex(" ")))
     bad = [a for a in RESERVED if img[a:a + RESERVED_LEN] != b"\xa5" * RESERVED_LEN]
-    if bad:
+    if bad and not backup:
         raise SystemExit("%s: 0x%04X-0x%04X is not all 0xA5 (%s); an instruction that accesses external RAM fails at "
                          "these code addresses (Sinowealth), so the 24 bytes from 0x10F0 of every 8 KB block must hold "
                          "0xA5 and no code" % (path, bad[0], bad[0] + RESERVED_LEN - 1, img[bad[0]:bad[0] + RESERVED_LEN].hex(" ")))
     sha = hashlib.sha256(img).hexdigest()
-    info = {"path": path, "full": full, "used": used, "entry": entry, "jump": jump, "sha256": sha}
+    info = {"path": path, "full": full, "used": used, "entry": entry, "jump": jump, "sha256": sha,
+            "unchecked": bad if backup else []}
     if full:
         info["bootloader"] = bytes(raw[FW_SIZE:])
     return img, info
@@ -201,6 +207,9 @@ def print_image(info):
     print("          sha256 %s (firmware region)" % info["sha256"])
     if info["full"]:
         print("          full 64 KB backup: only 0x0000-0x%04X is written" % (FW_SIZE - 1))
+    if info["unchecked"]:
+        print("          reserved ranges not checked (a backup with a known ISP bootloader); not 0xA5: %s"
+              % ", ".join("0x%04X" % a for a in info["unchecked"]))
 
 # --- QMK's EEPROM store (eeprom_sh68f90_code_flash.c) ----------------------------------------------------------
 # Two slots of whole 512-byte sectors that end at 0xEE00, the last sector boundary below the marker. A slot holds the
@@ -597,7 +606,7 @@ def find_board():
         raise SystemExit("no board found: connect the keyboard (stock firmware, QMK or ISP mode)")
     print("device  : %s" % b)
     if (b.vid, b.pid) in STOCK_IDS:
-        print("          258a:0049 is the ID of several Redragon keyboards: check the model on the label")
+        print("          %04x:%04x is the ID of several keyboards: check the model on the label" % (b.vid, b.pid))
     return b
 
 def do_flash(a):
