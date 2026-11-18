@@ -3,7 +3,7 @@
 #include QMK_KEYBOARD_H
 
 /* The two keys right of Calc lock the screen (Win+L) and show the desktop (Win+D), also while Win Lock is on
- * (k668.c). */
+ * (redragon_sh68f90.c). */
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     [0] = LAYOUT_fullsize_ansi(
         KC_ESC,  KC_F1,   KC_F2,   KC_F3,   KC_F4,   KC_F5,   KC_F6,   KC_F7,   KC_F8,   KC_F9,   KC_F10,  KC_F11,  KC_F12,  KC_PSCR, KC_SCRL, KC_PAUS, KC_MUTE, KC_CALC, LGUI(KC_L), LGUI(KC_D),
