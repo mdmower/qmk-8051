@@ -26,3 +26,6 @@
 #define LED_FX_SKIP_ENABLE
 /* The lighting settings are saved in the keyboard's EEPROM data block: LED_FX_SAVE_SIZE bytes (led_fx.h). */
 #define EECONFIG_KB_DATA_SIZE 6
+
+/* MCU power-down in USB suspend; the keys wake it if the host enabled remote wake-up (k686.c) */
+#define SH68F90_SUSPEND_SLEEP

@@ -68,6 +68,18 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     return process_record_user(keycode, record) && redragon_process_record(keycode, record);
 }
 
+/* While the MCU is powered down in USB suspend, the LEDs and the key scan are off and P7.5 is high, as in the stock
+ * firmware's wired suspend; the keys wake the MCU (led_pwm.h). */
+void sh68f90_sleep_enter_kb(bool key_wake) {
+    led_pwm_sleep(key_wake);
+    gpio_write_pin_high(PORT7_5);
+}
+
+void sh68f90_sleep_exit_kb(void) {
+    gpio_write_pin_low(PORT7_5);
+    led_pwm_wake();
+}
+
 /* P7.6 is the inverse of P4.4, as in the stock firmware: P4.4 is polled every 10 ms, and a level counts after 5 polls
  * in a row. The level starts low (no USB power), so P7.6 is high from the first poll until P4.4 has been high for 5
  * polls. */
