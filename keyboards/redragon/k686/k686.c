@@ -1,7 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
-#include "quantum.h"
-#include "sh68f90a.h"
+#include "k686.h"
+#include "led_pwm.h"
+
+/* The switch pins P0.6 and P0.7 connect to GND at 2.4G and BT, and P7.5-P7.7 keep the levels of the stock firmware
+ * (P7.7 is the charge status): the LED driver drives none of them. */
+#define NOT_RESERVED(p, b) &&!(((p) == 0 && (b) >= 6) || ((p) == 7 && (b) >= 5))
+_Static_assert(LED_PWM_ROWS == 6 && (1 LED_PWM_COLUMN_PINS(NOT_RESERVED)), "LED_PWM_ROWS: 6; LED_PWM_COLUMN_PINS: not P0.6, P0.7 or P7.5-P7.7");
 
 /*
  * Every pin at the direction, pull-up and level of the stock firmware in wired mode. The key matrix rows (also the
@@ -54,19 +59,43 @@ void keyboard_pre_init_kb(void) {
     keyboard_pre_init_user();
 }
 
+void keyboard_post_init_kb(void) {
+    redragon_init();
+    keyboard_post_init_user();
+}
+
+bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    return process_record_user(keycode, record) && redragon_process_record(keycode, record);
+}
+
 /* P7.6 is the inverse of P4.4, as in the stock firmware: P4.4 is polled every 10 ms, and a level counts after 5 polls
  * in a row. The level starts low (no USB power), so P7.6 is high from the first poll until P4.4 has been high for 5
  * polls. */
 #define POWER_POLL_MS 10
 #define POWER_POLLS 5
 
+/* The battery LED (matrix row 11, column 4) shows P7.7, as in the stock firmware: with USB power it is red while the
+ * charger charges (P7.7 low) and green otherwise, lit for about 69 % of a phase, the stock firmware's lit time. P7.7
+ * is polled with P4.4, and a level counts after 20 low or 200 high polls in a row. */
+#define BATTERY_LED_SLOT (11 * LED_FX_ROWS + 4)
+#define BATTERY_LED_VAL 208
+#define CHARGE_LOW_POLLS 20
+#define CHARGE_HIGH_POLLS 200
+
+enum { BATTERY_OFF, BATTERY_RED, BATTERY_GREEN };
+
 static uint16_t power_poll_time;
 static uint8_t  power_count;
 static bool     usb_power = false;
+static uint8_t  charge_count;
+static bool     charging    = false;
+static uint8_t  battery_led = BATTERY_OFF;
 
 void housekeeping_task_kb(void) {
     if (timer_elapsed(power_poll_time) >= POWER_POLL_MS) {
-        bool level = gpio_read_pin(PORT4_4);
+        bool    level = gpio_read_pin(PORT4_4);
+        bool    low   = !gpio_read_pin(PORT7_7);
+        uint8_t color;
 
         power_poll_time = timer_read();
         if (level == usb_power) {
@@ -76,7 +105,20 @@ void housekeeping_task_kb(void) {
             power_count = 0;
         }
         gpio_write_pin(PORT7_6, !usb_power);
+
+        if (low == charging) {
+            charge_count = 0;
+        } else if (++charge_count >= (low ? CHARGE_LOW_POLLS : CHARGE_HIGH_POLLS)) {
+            charging     = low;
+            charge_count = 0;
+        }
+        color = !usb_power ? BATTERY_OFF : charging ? BATTERY_RED : BATTERY_GREEN;
+        if (color != battery_led) {
+            battery_led = color;
+            led_fx_set_color(BATTERY_LED_SLOT, color == BATTERY_RED ? BATTERY_LED_VAL : 0, color == BATTERY_GREEN ? BATTERY_LED_VAL : 0, 0);
+        }
     }
+    redragon_task();
 
     housekeeping_task_user();
 }

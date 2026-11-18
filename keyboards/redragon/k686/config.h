@@ -2,5 +2,27 @@
 
 #pragma once
 
-/* The matrix rows are also the sinks of the LED columns: an unselected row is driven high, not left to the pull-up. */
-#define MATRIX_UNSELECT_DRIVE_HIGH
+/* LED matrix and key scan (keyboards/redragon/common-sh68f90/led_pwm.h). The strobes are the matrix rows: P6.0-P6.7,
+ * P5.0-P5.2, P5.7, P4.0, P4.2, P4.3, P4.5, P4.6, P7.4, P0.5. The PWM channels are the LED rows 0-5 (the key rows, top
+ * row 0), with one channel per color: rows 0 and 1 PWM20-PWM25 (P1.0-P1.5), rows 2 and 3 PWM10-PWM15 (P2.0-P2.5),
+ * row 4 PWM03-PWM05 (P3.3-P3.5), row 5 PWM00-PWM02 (P3.0-P3.2). */
+#define LED_PWM_COLUMN_PINS(X) X(6, 0) X(6, 1) X(6, 2) X(6, 3) X(6, 4) X(6, 5) X(6, 6) X(6, 7) X(5, 0) X(5, 1) X(5, 2) X(5, 7) X(4, 0) X(4, 2) X(4, 3) X(4, 5) X(4, 6) X(7, 4) X(0, 5)
+#define LED_PWM_ROWS 6
+#define LED_PWM_ROW_CHANNELS {12, 15, 6, 9, 3, 0}
+/* Phases of 1500 counts at SYSCLK/2, 125 us, with pulses of 5 counts per step, and 20 phases, the last without a
+ * strobe, as in the stock firmware: an LED at full value is lit for 4.25 % of the 2.5 ms frame, the stock firmware's
+ * share. The pulses start at the latest count at which the last channel's pulse still ends within the phase, so that
+ * the handler has the most time to drive the strobe of the phase before they start. */
+#define LED_PWM_CLOCK 1
+#define LED_PWM_PERIOD 1500
+#define LED_PWM_STEP 5
+#define LED_PWM_PULSE_START 0xCF
+#define LED_PWM_PHASES 20
+
+/* LEDs for the lighting effects: one column per matrix row, 6 LEDs per column, in one zone. k686.c drives the
+ * indicators, which are LEDs at matrix positions without a key (LED_FX_SKIP in led_fx_pos.h). */
+#define LED_FX_COLUMNS MATRIX_ROWS
+#define LED_FX_ROWS 6
+#define LED_FX_SKIP_ENABLE
+/* The lighting settings are saved in the keyboard's EEPROM data block: LED_FX_SAVE_SIZE bytes (led_fx.h). */
+#define EECONFIG_KB_DATA_SIZE 6

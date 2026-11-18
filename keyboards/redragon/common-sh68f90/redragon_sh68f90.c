@@ -42,11 +42,14 @@ bool pre_process_record_kb(uint16_t keycode, keyrecord_t *record) {
 }
 
 bool redragon_process_record(uint16_t keycode, keyrecord_t *record) {
-    if (keycode >= RD_KMODE && keycode <= RD_KVALD) {
+    if (keycode >= RD_KMODE && keycode <= RD_KSPDD) {
         if (record->event.pressed) {
             bool reverse = get_mods() & MOD_MASK_SHIFT;
             if (keycode == RD_KVALD) {
                 keycode = RD_KVAL;
+                reverse = !reverse;
+            } else if (keycode == RD_KSPDD) {
+                keycode = RD_KSPD;
                 reverse = !reverse;
             }
 #if LED_FX_ZONES == 1
@@ -61,9 +64,13 @@ bool redragon_process_record(uint16_t keycode, keyrecord_t *record) {
     }
     /* Only with Ctrl held at the press. On release, so that the key is up when the keyboard starts again. QMK's own
      * clear changes the EEPROM only in xRAM, and its soft reset comes before the delayed save. */
-    if (keycode == QK_CLEAR_EEPROM) {
+    if (keycode == QK_CLEAR_EEPROM || keycode == RD_KTOGC) {
         if (record->event.pressed) {
             clear_armed = (get_mods() & MOD_MASK_CTRL) != 0;
+            if (!clear_armed && keycode == RD_KTOGC) {
+                led_fx_adjust(LED_FX_ON, false);
+                save_settings();
+            }
         } else if (clear_armed) {
 #ifdef EEPROM_SH68F90_CODE_FLASH
             eeprom_code_flash_clear();

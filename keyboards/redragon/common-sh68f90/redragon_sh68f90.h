@@ -14,7 +14,8 @@
  */
 
 /* Keycodes from QK_KB_0: the lighting settings in led_fx.h order, key LEDs, then side lights (with 2 zones); Shift
- * steps a setting back. RD_KVALD steps the key LED brightness down (Shift: up). A keyboard's own keycodes start at
+ * steps a setting back. RD_KVALD and RD_KSPDD step the key LED brightness and speed down (Shift: up). RD_KTOGC turns
+ * the key LEDs on and off, and with Ctrl held it is QK_CLEAR_EEPROM. A keyboard's own keycodes start at
  * RD_KB_SAFE_RANGE. */
 enum redragon_keycodes {
     RD_KMODE = QK_KB_0,
@@ -30,14 +31,16 @@ enum redragon_keycodes {
     RD_SSPD,
     RD_STOG,
     RD_KVALD,
+    RD_KSPDD,
+    RD_KTOGC,
     RD_KB_SAFE_RANGE
 };
 
 /* From keyboard_post_init_kb: loads the saved lighting settings. */
 void redragon_init(void);
-/* From process_record_kb: the lighting keycodes, each change written to the EEPROM data block; QK_CLEAR_EEPROM
- * (pressed with Ctrl held, on release: clears QMK's EEPROM, then restarts the keyboard); and the keycodes with a GUI
- * modifier, which are sent also while Win Lock is on. Returns false for a key it has handled. */
+/* From process_record_kb: the lighting keycodes, each change written to the EEPROM data block; QK_CLEAR_EEPROM and
+ * RD_KTOGC (pressed with Ctrl held, on release: clears QMK's EEPROM, then restarts the keyboard); and the keycodes
+ * with a GUI modifier, which are sent also while Win Lock is on. Returns false for a key it has handled. */
 bool redragon_process_record(uint16_t keycode, keyrecord_t *record);
 /* From housekeeping_task_kb: the lighting effects. */
 void redragon_task(void);
