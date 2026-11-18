@@ -74,11 +74,26 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
 #define POWER_POLL_MS 10
 #define POWER_POLLS 5
 
+/* The indicators are lit for about 69 % of a phase, the stock firmware's lit time, whatever the lighting settings. */
+#define INDICATOR_VAL 208
+
+/* Num Lock and Caps Lock are LEDs at matrix row 14, column 0, on the red (PWM20) and blue (PWM22) channels, as in the
+ * stock firmware, which drives nothing on the green channel (PWM21) there. */
+#define LOCK_LED_SLOT (14 * LED_FX_ROWS + 0)
+
+bool led_update_kb(led_t led_state) {
+    bool res = led_update_user(led_state);
+
+    if (res) {
+        led_fx_set_color(LOCK_LED_SLOT, led_state.num_lock ? INDICATOR_VAL : 0, 0, led_state.caps_lock ? INDICATOR_VAL : 0);
+    }
+    return res;
+}
+
 /* The battery LED (matrix row 11, column 4) shows P7.7, as in the stock firmware: with USB power it is red while the
- * charger charges (P7.7 low) and green otherwise, lit for about 69 % of a phase, the stock firmware's lit time. P7.7
- * is polled with P4.4, and a level counts after 20 low or 200 high polls in a row. */
+ * charger charges (P7.7 low) and green otherwise. P7.7 is polled with P4.4, and a level counts after 20 low or 200
+ * high polls in a row. */
 #define BATTERY_LED_SLOT (11 * LED_FX_ROWS + 4)
-#define BATTERY_LED_VAL 208
 #define CHARGE_LOW_POLLS 20
 #define CHARGE_HIGH_POLLS 200
 
@@ -115,7 +130,7 @@ void housekeeping_task_kb(void) {
         color = !usb_power ? BATTERY_OFF : charging ? BATTERY_RED : BATTERY_GREEN;
         if (color != battery_led) {
             battery_led = color;
-            led_fx_set_color(BATTERY_LED_SLOT, color == BATTERY_RED ? BATTERY_LED_VAL : 0, color == BATTERY_GREEN ? BATTERY_LED_VAL : 0, 0);
+            led_fx_set_color(BATTERY_LED_SLOT, color == BATTERY_RED ? INDICATOR_VAL : 0, color == BATTERY_GREEN ? INDICATOR_VAL : 0, 0);
         }
     }
     redragon_task();

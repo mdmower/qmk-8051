@@ -2,7 +2,7 @@
 
 #include QMK_KEYBOARD_H
 
-/* The knob press sends Mute. */
+/* The knob press sends Mute. Fn+F4 and Fn+F5 send Win+H and Win+D also while Win Lock is on (redragon_sh68f90.c). */
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     [0] = LAYOUT_1800_ansi(
         KC_ESC,  KC_F1,   KC_F2,   KC_F3,   KC_F4,   KC_F5,   KC_F6,   KC_F7,   KC_F8,   KC_F9,   KC_F10,  KC_F11,  KC_F12,  KC_DEL,  KC_INS,  KC_PGUP, KC_PGDN, KC_MUTE,
@@ -12,15 +12,18 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_LSFT, KC_Z,    KC_X,    KC_C,    KC_V,    KC_B,    KC_N,    KC_M,    KC_COMM, KC_DOT,  KC_SLSH, KC_RSFT, KC_UP,   KC_P1,   KC_P2,   KC_P3,   KC_PENT,
         KC_LCTL, KC_LGUI, KC_LALT, KC_SPC,  KC_RALT, MO(1),   KC_RCTL, KC_LEFT, KC_DOWN, KC_RGHT, KC_P0,   KC_PDOT
     ),
-    /* Fn layer: Fn+Esc starts the bootloader, Fn+Ctrl+Backspace clears the saved settings and restarts the keyboard.
+    /* Fn layer: Fn+Esc starts the bootloader, Fn+F1-F12 are the functions on the key caps (screen brightness down and
+     * up, Alt+Tab, Win+H, Win+D, search, media keys, volume), Fn+P, [, ], ; and ' are Home, End, Scroll Lock, Print
+     * Screen and Pause, Fn+Win turns Win Lock on and off, Fn+Ctrl+Backspace clears the saved settings and restarts the
+     * keyboard.
      * Lighting (Shift reverses): Ins mode, PgUp hue, PgDn saturation, Up and Down brightness, Right and Left speed,
      * Backspace on/off. */
     [1] = LAYOUT_1800_ansi(
-        QK_BOOT, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, RD_KMODE, RD_KHUE, RD_KSAT, _______,
+        QK_BOOT, KC_BRID, KC_BRIU, LALT(KC_TAB), LGUI(KC_H), LGUI(KC_D), KC_WSCH, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, _______, RD_KMODE, RD_KHUE, RD_KSAT, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, RD_KTOGC, _______, _______, _______, _______,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
+        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_HOME, KC_END,  KC_SCRL, _______, _______, _______, _______, _______,
+        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_PSCR, KC_PAUS, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, RD_KVAL, _______, _______, _______, _______,
-        _______, _______, _______, _______, _______, _______, _______, RD_KSPDD, RD_KVALD, RD_KSPD, _______, _______
+        _______, GU_TOGG, _______, _______, _______, _______, _______, RD_KSPDD, RD_KVALD, RD_KSPD, _______, _______
     ),
 };
