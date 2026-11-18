@@ -24,8 +24,15 @@
 #define LED_FX_COLUMNS MATRIX_ROWS
 #define LED_FX_ROWS 6
 #define LED_FX_SKIP_ENABLE
-/* The lighting settings are saved in the keyboard's EEPROM data block: LED_FX_SAVE_SIZE bytes (led_fx.h). */
-#define EECONFIG_KB_DATA_SIZE 6
+/* The lighting settings and the knob mode are saved in the keyboard's EEPROM data block: LED_FX_SAVE_SIZE bytes
+ * (led_fx.h), then REDRAGON_KB_SETTINGS bytes (k686.c). */
+#define REDRAGON_KB_SETTINGS 1
+#define EECONFIG_KB_DATA_SIZE 7
+
+/* Knob (encoder in keyboard.json): one step per detent, which is 4 transitions of P0.3 and P4.1. QMK counts a step
+ * that P0.3 (pin_a) starts as clockwise, and the stock firmware sends Volume Up for it. 10 ms between the press and the
+ * release of its keycode (encoder map). */
+#define ENCODER_MAP_KEY_DELAY 10
 
 /* MCU power-down in USB suspend; the keys wake it if the host enabled remote wake-up (k686.c) */
 #define SH68F90_SUSPEND_SLEEP

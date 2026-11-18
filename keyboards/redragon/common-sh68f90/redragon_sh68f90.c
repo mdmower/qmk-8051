@@ -6,23 +6,25 @@
 #    include "eeprom_sh68f90_code_flash.h"
 #endif
 
-_Static_assert(EECONFIG_KB_DATA_SIZE == LED_FX_SAVE_SIZE, "EECONFIG_KB_DATA_SIZE: LED_FX_SAVE_SIZE bytes");
+_Static_assert(EECONFIG_KB_DATA_SIZE == LED_FX_SAVE_SIZE + REDRAGON_KB_SETTINGS, "EECONFIG_KB_DATA_SIZE: LED_FX_SAVE_SIZE + REDRAGON_KB_SETTINGS bytes");
 
 /* QK_CLEAR_EEPROM was pressed with Ctrl held */
 static bool clear_armed = false;
 
-/* Writes the lighting settings to the EEPROM data block. */
-static void save_settings(void) {
+void redragon_save_settings(void) {
     __xdata uint8_t buf[LED_FX_SAVE_SIZE];
 
     led_fx_save(buf);
     eeconfig_update_kb_datablock(buf, 0, sizeof(buf));
+#if REDRAGON_KB_SETTINGS > 0
+    eeconfig_update_kb_datablock(redragon_kb_settings, LED_FX_SAVE_SIZE, REDRAGON_KB_SETTINGS);
+#endif
 }
 
 /* Called at startup, before keyboard_post_init_kb(), when the EEPROM has no valid eeconfig or data block: the
- * lighting settings are still the defaults of led_fx.c. */
+ * lighting settings are still the defaults of led_fx.c, and redragon_kb_settings[] is zero. */
 void eeconfig_init_kb_datablock(void) {
-    save_settings();
+    redragon_save_settings();
 }
 
 void redragon_init(void) {
@@ -30,6 +32,9 @@ void redragon_init(void) {
 
     eeconfig_read_kb_datablock(buf, 0, sizeof(buf));
     led_fx_load(buf);
+#if REDRAGON_KB_SETTINGS > 0
+    eeconfig_read_kb_datablock(redragon_kb_settings, LED_FX_SAVE_SIZE, REDRAGON_KB_SETTINGS);
+#endif
 }
 
 /* Key presses for the lighting effects: the LED of the key at matrix row r, column c is in row c of LED column r.
@@ -58,7 +63,7 @@ bool redragon_process_record(uint16_t keycode, keyrecord_t *record) {
             }
 #endif
             led_fx_adjust(keycode - RD_KMODE, reverse);
-            save_settings();
+            redragon_save_settings();
         }
         return false;
     }
@@ -69,7 +74,7 @@ bool redragon_process_record(uint16_t keycode, keyrecord_t *record) {
             clear_armed = (get_mods() & MOD_MASK_CTRL) != 0;
             if (!clear_armed && keycode == RD_KTOGC) {
                 led_fx_adjust(LED_FX_ON, false);
-                save_settings();
+                redragon_save_settings();
             }
         } else if (clear_armed) {
 #ifdef EEPROM_SH68F90_CODE_FLASH

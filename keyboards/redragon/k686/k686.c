@@ -8,6 +8,10 @@
 #define NOT_RESERVED(p, b) &&!(((p) == 0 && (b) >= 6) || ((p) == 7 && (b) >= 5))
 _Static_assert(LED_PWM_ROWS == 6 && (1 LED_PWM_COLUMN_PINS(NOT_RESERVED)), "LED_PWM_ROWS: 6; LED_PWM_COLUMN_PINS: not P0.6, P0.7 or P7.5-P7.7");
 
+/* Saved with the lighting settings: [0] knob mode, 1 = key LED brightness, 0 = volume */
+__xdata uint8_t redragon_kb_settings[REDRAGON_KB_SETTINGS];
+#define knob_light redragon_kb_settings[0]
+
 /*
  * Every pin at the direction, pull-up and level of the stock firmware in wired mode. The key matrix rows (also the
  * LED columns) are outputs, high. The six key inputs, the knob (P0.3, P4.1), the MAC/WIN switch (P0.4) and the
@@ -64,8 +68,42 @@ void keyboard_post_init_kb(void) {
     keyboard_post_init_user();
 }
 
+/* The volume and Mute codes of the knob keycodes are released at each key release in either mode, so that a mode
+ * switch while a key is held does not leave a code pressed on the host. */
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
-    return process_record_user(keycode, record) && redragon_process_record(keycode, record);
+    if (!process_record_user(keycode, record) || !redragon_process_record(keycode, record)) {
+        return false;
+    }
+    switch (keycode) {
+    case K686_KNMD:
+        if (record->event.pressed) {
+            knob_light = !knob_light;
+            redragon_save_settings();
+        }
+        return false;
+    case K686_KNDN:
+    case K686_KNUP:
+        if (!record->event.pressed) {
+            unregister_code(keycode == K686_KNDN ? KC_VOLD : KC_VOLU);
+        } else if (knob_light) {
+            led_fx_adjust(LED_FX_VAL, keycode == K686_KNDN);
+            redragon_save_settings();
+        } else {
+            register_code(keycode == K686_KNDN ? KC_VOLD : KC_VOLU);
+        }
+        return false;
+    case K686_KNPR:
+        if (!record->event.pressed) {
+            unregister_code(KC_MUTE);
+        } else if (knob_light) {
+            led_fx_adjust(LED_FX_ON, false);
+            redragon_save_settings();
+        } else {
+            register_code(KC_MUTE);
+        }
+        return false;
+    }
+    return true;
 }
 
 /* While the MCU is powered down in USB suspend, the LEDs and the key scan are off and P7.5 is high, as in the stock

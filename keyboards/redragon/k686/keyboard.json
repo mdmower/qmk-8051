@@ -4,8 +4,15 @@
     "maintainer": "mdmower",
     "bootloader": "sinowealth-isp",
     "diode_direction": "COL2ROW",
+    "encoder": {
+        "rotary": [
+            {"pin_a": "PORT0_3", "pin_b": "PORT4_1", "resolution": 4}
+        ]
+    },
     "features": {
         "bootmagic": false,
+        "encoder": true,
+        "encoder_map": true,
         "extrakey": true,
         "mousekey": false,
         "nkro": false
