@@ -65,9 +65,9 @@ static __code const uint8_t  speed_table[5]     = {5, 10, 20, 40, 80};
 
 /* Settings, indexed by LED_FX_MODE...LED_FX_ON; zone 0 = keys, zone 1 = side lights */
 static __xdata uint8_t settings[LED_FX_ZONES][LED_FX_SETTINGS] = {
-    {MODE_WAVE, 0, 4, 4, 2, 1},
+    {MODE_WAVE, 0, 4, 5, 2, 1},
 #if LED_FX_ZONES > 1
-    {MODE_RAINBOW, 0, 4, 4, 2, 1},
+    {MODE_RAINBOW, 0, 4, 5, 2, 1},
 #endif
 };
 static __xdata uint16_t phase[LED_FX_ZONES];
