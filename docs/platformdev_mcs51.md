@@ -1,195 +1,206 @@
-# MCS-51 (8051)
+# MCS-51 (8051) Platform Development
 
-MCS-51 is the platform for keyboards with an 8051 microcontroller. It is compiled with SDCC, which differs from GCC in ways that affect how code is written and built. This page describes the platform for developers: how the build works, what to keep in mind when writing code for SDCC, how the platform code is organized, and what a port to another 8051 MCU involves.
+The `mcs51` platform supports keyboards built around 8051 microcontrollers. Because 8051 targets are compiled with [SDCC](https://sdcc.sourceforge.net/) rather than GCC, the build pipeline, C dialect, and memory model differ from QMK's AVR and Arm platforms. This guide covers how the MCS-51 build works, what to keep in mind when writing code for SDCC, how the platform is organized, and how to add support for another 8051 MCU.
 
-SDCC 4.6.0 is required.
+**SDCC 4.6.0 is required.**
 
-## Supported MCUs
+## Supported MCUs and Bootloaders
 
-| `processor` | `MCU_FAMILY` | `MCU_SERIES` | USB protocol | Bootloaders              |
+| `processor` | `MCU_FAMILY` | `MCU_SERIES` | USB Protocol | Supported Bootloaders    |
 | ----------- | ------------ | ------------ | ------------ | ------------------------ |
 | `ch555`     | `WCH`        | `CH555`      | `CH555`      | `evision-oem`, `wch-isp` |
 | `sh68f90a`  | `SINOWEALTH` | `SH68F90`    | `SH68F90`    | `sinowealth-isp`         |
 
-The MCU and bootloader are set in the keyboard's `keyboard.json`. For example, Evision's VS11K28A and VS11K33A are CH555-family parts and both have processor `ch555`:
+Select the processor and bootloader in the keyboard's `keyboard.json`. For example, Evision's VS11K28A and VS11K33A are CH555-family parts and both use `"processor": "ch555"`:
 
 ```json
-"processor": "ch555",
-"bootloader": "evision-oem",
+{
+    "processor": "ch555",
+    "bootloader": "evision-oem"
+}
 ```
 
-| Bootloader       | Description                                                                                                                                                                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `evision-oem`    | Evision OEM bootloader. The image starts at 0x2800, and `qmk compile` writes it to `<target>.bin`. The [root readme](../readme.md#flash-layout) describes the flash layout.                                                                                  |
-| `sinowealth-isp` | Sinowealth ISP bootloader at 0xF000–0xFFFF (USB `0603:1020`). The image starts at 0x0000 and ends at 0xEFFA (at most), and `qmk compile` writes it to `<target>.hex`. The bootloader retains its start marker and the image's reset vector at 0xEFFB–0xEFFD. |
-| `wch-isp`        | WCH's bootloader in the CH555 at 0xF400 (USB `4348:55e0`). The image starts at 0x0000 and ends at 0xEFFF (at most), and `qmk compile` writes it to `<target>.bin`. A flash through it replaces the Evision bootloader; the [root readme](../readme.md#flashing-through-the-wch-bootloader-ch555-keyboards) describes the switch. |
-| `custom`         | `bootloader_jump()` is defined in the keyboard's code.                                                                                                                                                                                                       |
+| Bootloader       | Output Format  | Description                                                                                                                                                                                                       |
+| ---------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `evision-oem`    | `<target>.bin` | Evision OEM bootloader (`0c45:7687`) at `0x0000–0x27FF`. Application images start at `0x2800`. See the [root README](../readme.md#flash-layout-and-bootloader-safety) for the flash layout.                       |
+| `sinowealth-isp` | `<target>.hex` | Sinowealth ISP bootloader (`0603:1020`) at `0xF000–0xFFFF`. Application images span `0x0000–0xEFFA`; `0xEFFB–0xEFFD` holds the start marker (`0x02`) and relocated reset vector maintained by the bootloader.     |
+| `wch-isp`        | `<target>.bin` | WCH factory ISP bootloader (`4348:55e0`) at `0xF400`. Application images span `0x0000–0xEFFF`, replacing the Evision bootloader. See [WCH ISP Bootloader](wch_isp_bootloader.md).                                 |
+| `custom`         | —              | Custom bootloader; the keyboard must implement `bootloader_jump()`.                                                                                                                                               |
 
-For `evision-oem`, `sinowealth-isp`, and `wch-isp`, the bootloader's flash tool in `util/` checks the image before `qmk compile` copies it to the top directory: `evision_flash.py check`, `sinowealth_flash.py check`, or `wch_isp.py check`. The build is aborted if a check fails. `qmk flash` writes the image: `evision_flash.py` and `wch_isp.py` wait up to 15 seconds for the bootloader (the keyboard readme should include instructions for how to reach the bootloader); `sinowealth_flash.py` sends a request to reboot to the bootloader if necessary, and then writes the image.
+For `evision-oem`, `sinowealth-isp`, and `wch-isp`, the corresponding tool in `util/` (`evision_flash.py check`, `sinowealth_flash.py check`, or `wch_isp.py check`) validates the compiled image during `qmk compile` and aborts the build if validation fails. Running `qmk flash` invokes the appropriate flash tool: `evision_flash.py` and `wch_isp.py` poll up to 15 seconds for the keyboard to enter the bootloader, while `sinowealth_flash.py` automatically reboots a running keyboard into ISP mode before writing.
 
-## The build
+## Build System
 
-### Compiler driver
+### Compiler Driver (`sdcc_cc.py`)
 
-QMK's make rules call the compiler with GCC's options. On this platform `$(CC)` is [sdcc_cc.py](../platforms/mcs51/sdcc_cc.py), a driver that accepts those options and runs SDCC so that QMK's compile and link rules work unchanged. The driver also runs three build steps that SDCC does not have:
+QMK's makefiles invoke `$(CC)` using GCC command-line flags. On the `mcs51` platform, `$(CC)` points to [platforms/mcs51/sdcc_cc.py](../platforms/mcs51/sdcc_cc.py), a wrapper that translates GCC options for SDCC and converts SDCC's `.ihx` linker output into an ELF binary so QMK's standard `.bin` and `.hex` rules work without modification.
 
-- **Weak symbol resolution.** SDCC has no weak linkage, and QMK relies on it for its many overridable functions. The driver compiles each preprocessed file with clang as well, lists the file's weak definitions, and at link time keeps the strong definition of each symbol and removes the weak ones. A file that contains weak definitions is compiled with `--nopurity`, because otherwise SDCC removes calls to an empty function defined in the same file, and a keymap's override would never be called. SDCC inline assembly (`__asm` ... `__endasm;`), which clang cannot read, is replaced by spaces in the text that clang reads.
-- **Checks for miscompiled code.** SDCC 4.6.0 compiles some valid C to incorrect code without a warning. Other SDCC versions may not have the same bugs, which is one reason SDCC 4.6.0 is required. The driver runs the matchers in [sdcc_check.query](../platforms/mcs51/sdcc_check.query) on every file with clang-query and stops the build when one matches. The constructs are listed in [Writing code for SDCC](#writing-code-for-sdcc).
-- **Removal of unused functions.** SDCC links every function of every object file, including the copies of `static inline` header functions that SDCC emits into each file that includes the header. At link time the driver removes functions that no reachable code or data refers to, similar to GCC's `--gc-sections`. The list of removed functions is written to `.build/<target>.dce.txt`.
-- **Code placement around reserved addresses.** With `--codeseg-per-object` in `CFLAGS` (set by the SH68F90A's `SH68F90.mk`), each object's code is its own area, `CSEG_` followed by the object's path, instead of one `CSEG`. SDCC's linker places the areas one after another; an area that would overlap an absolute code area, such as one of the SH68F90A's reserved flash ranges (`flash_reserved.c`), is placed past it, up to 31 bytes after its end, and the space before the absolute area stays unused. The driver links twice: the first time only to learn where the fixed areas end, the second time with the objects ordered so that the space before each absolute area is filled with the largest areas that fit. An object whose code is larger than the space between two absolute areas is placed after the last one.
+The compiler driver also performs four steps that SDCC does not provide natively:
 
-SDCC's linker writes `<target>.ihx`, which the driver converts to ELF so that QMK's `.hex` and `.bin` rules work.
+- **Weak symbol resolution:** QMK relies heavily on `__attribute__((weak))` functions for user and keyboard overrides, which SDCC does not support. During compilation, the driver parses each preprocessed source file with `clang` (blanking out SDCC `__asm ... __endasm;` blocks) to record weak definitions. At link time, when both strong and weak definitions of a symbol exist, the driver strips the weak definitions before invoking SDCC's linker. Any translation unit containing weak definitions is compiled with `--nopurity` so SDCC does not inline or elide calls to empty default hooks within the same file.
+- **Static checks for SDCC codegen bugs:** SDCC 4.6.0 silently miscompiles several valid C constructs. The driver runs `clang-query` with the AST matchers in [platforms/mcs51/sdcc_check.query](../platforms/mcs51/sdcc_check.query) on every compiled file and stops the build if a match is found (see [Constructs Miscompiled by SDCC](#constructs-miscompiled-by-sdcc)).
+- **Dead function elimination:** Unlike GCC's `--gc-sections`, SDCC's linker includes every function from every linked object file—including unused `static inline` functions emitted from headers into each translation unit. Before linking, the driver builds a call/reference graph from the `.rel` and `.asm` files and strips unreachable functions, logging the removed symbols to `.build/<target>.dce.txt`.
+- **Code placement around reserved flash ranges:** When `--codeseg-per-object` is enabled in `CFLAGS` (as on the SH68F90A), each object file is placed in its own code segment (`CSEG_<object>`). By default, when SDCC's linker encounters a fixed-address segment (`flash_reserved.c`), any segment that would overlap the fixed range is placed up to 31 bytes past its end, leaving the space before the fixed range unused. To avoid wasting flash, the driver performs a two-pass link: the first pass discovers where the fixed segments end, and the second pass reorders object files to pack the largest fitting code segments into each gap (placing any object larger than the space between two fixed segments after the last one).
 
-### Build options
-
-The following variables can be set in a keyboard's or keymap's `rules.mk`:
+### Build Options (`rules.mk`)
 
 | Variable                       | Default    | Description                                                                                                                                                                            |
 | ------------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `F_CPU`                        | `24000000` | System clock. The CH555 supports 12, 16, 24 and 32 MHz; the SH68F90A supports 24 MHz (required for USB support).                                                                       |
-| `MCS51_ISR_HEADERS`            |            | Headers that declare interrupt handlers. See [Interrupt handlers](#interrupt-handlers).                                                                                                |
-| `MCS51_DCE`                    | `yes`      | Set to `no` to keep unused functions in the image.                                                                                                                                     |
-| `MCS51_DCE_KEEP`               |            | Names of functions that only SDCC's library calls and that must not be removed. `putchar`, `getchar` and `__sdcc_external_startup` are always kept.                                    |
-| `MCS51_FEWER_SPILLS_SRC`       |            | Source files compiled with fewer optimizations, which reduces their use of direct RAM. See [Memory](#memory). When VIA is enabled, `platform.mk` adds several core files to this list. |
-| `CH555_EEPROM_SIZE`            | `1024`     | Size of QMK's EEPROM in code flash, in bytes (a multiple of 64). Applies with `EEPROM_DRIVER = vendor`.                                                                                |
-| `CH555_EEPROM_CODE_FLASH_XRAM` | `0x1800`   | Address in xRAM of the EEPROM's working copy.                                                                                                                                          |
-| `SH68F90_EEPROM_SIZE`          | `496`      | Size of QMK's EEPROM in the SH68F90A's code flash, in bytes (512 × n − 16). Applies with `EEPROM_DRIVER = vendor`.                                                                     |
-| `CH555_DATA_FLASH_ENABLE`      | `no`       | Compiles the driver for the CH555's 1 KB data flash (`data_flash.h`).                                                                                                                  |
+| `F_CPU`                        | `24000000` | System clock frequency in Hz. The CH555 supports `12000000`, `16000000`, `24000000`, and `32000000`; the SH68F90A requires `24000000` for USB operation.                               |
+| `MCS51_ISR_HEADERS`            |            | Header files declaring interrupt service routines (see [Interrupt Handlers](#interrupt-handlers)).                                                                                     |
+| `MCS51_DCE`                    | `yes`      | Set to `no` to disable dead function elimination at link time.                                                                                                                         |
+| `MCS51_DCE_KEEP`               |            | Space-separated list of functions called only by SDCC's runtime library that must not be stripped (`putchar`, `getchar`, and `__sdcc_external_startup` are always kept).               |
+| `MCS51_FEWER_SPILLS_SRC`       |            | Source files to compile with reduced optimization to lower direct RAM usage (see [Memory Model and RAM Constraints](#memory-model-and-ram-constraints)).                               |
+| `CH555_DATA_FLASH_ENABLE`      | `no`       | Set to `yes` to compile the driver for the CH555's 1 KB data flash (`data_flash.h`).                                                                                                   |
+| `CH555_EEPROM_SIZE`            | `1024`     | Size in bytes (multiple of 64) of QMK's code-flash EEPROM on CH555 when `EEPROM_DRIVER = vendor`.                                                                                      |
+| `CH555_EEPROM_CODE_FLASH_XRAM` | `0x1800`   | xRAM base address of the working copy of the CH555 code-flash EEPROM.                                                                                                                  |
+| `SH68F90_EEPROM_SIZE`          | `496`      | Size in bytes (`512 * n - 16`) of QMK's code-flash EEPROM on SH68F90A when `EEPROM_DRIVER = vendor`.                                                                                   |
 
-## Writing code for SDCC
+## Writing Code for SDCC
 
-### Language
+### C Dialect and Standard Library
 
-`platform.mk` passes `--std-sdcc11` to SDCC, which selects C11 with SDCC's extensions. SDCC rejects some C that GCC accepts: case ranges (`case 1 ... 5:`), casts to a union type, variable-length arrays, and empty structs. GCC attributes are removed by [sdcc_compat.h](../platforms/mcs51/sdcc_compat.h), which is included before every source file. That file also defines macros, such as `ARRAY_SIZE`, whose definitions in QMK's headers use GCC built-ins.
+`platform.mk` compiles C sources with `--std-sdcc11` (C11 with SDCC extensions) and force-includes [platforms/mcs51/sdcc_compat.h](../platforms/mcs51/sdcc_compat.h) before every translation unit. `sdcc_compat.h` strips unsupported GCC `__attribute__` annotations and provides portable definitions for macros like `ARRAY_SIZE` that normally rely on GCC built-ins.
 
-Print output, if supported (keyboards that do not support it define `NO_PRINT`), goes through SDCC's own `printf()`, which writes to the MCU's UART through `putchar()`. QMK's `lib/printf` is not used.
+Keep the following SDCC language limitations in mind:
 
-A struct whose first member is an array must be zero-initialized with `{{0}}`. SDCC rejects `{0}` for it with error 69.
+- **Unsupported GCC extensions:** SDCC rejects `case A ... B:` case ranges, casts to union types, variable-length arrays (VLAs), and empty structs.
+- **Zero-initializing structs with leading arrays:** If a struct's first member is an array, initialize it with `{{0}}` rather than `{0}` (SDCC rejects `{0}` with `error 69: struct/union/array '': initialization needs curly braces`).
+- **Printf and console output:** When `NO_PRINT` is not defined, debug output uses SDCC's built-in `printf()` routed to the MCU's UART via `putchar()` rather than QMK's `lib/printf`.
 
-### Constructs that SDCC miscompiles
+### Constructs Miscompiled by SDCC
 
-The driver stops the build at each of these.
+The compiler driver rejects the following C constructs at build time because SDCC 4.6.0 generates faulty code for them without warning:
 
-| Construct                                                                                                                                     | Write instead                                         |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| A struct or union returned from anything other than a variable, such as `return f();` or `return *p;`                                         | Assign the value to a local variable and return that. |
-| One struct or union variable returned by two `return` statements                                                                              | Return it from one statement.                         |
-| A struct-valued `?:` expression with an operand other than a variable, a member, or a compound literal, such as `c ? x : f()` or `c ? x : *p` | `if`/`else`                                           |
-| A struct argument other than a variable, a member, an element of an array variable, or a compound literal, such as `use(f())` or `use(*p)`    | Copy the value to a local variable and pass that.     |
-| The address of a compound literal at file scope, `&(T){...}`                                                                                  | A named object.                                       |
-| An initializer that names a member of an anonymous struct or union in a union, or of an anonymous union in a struct                           | Assign the members.                                   |
-| Arithmetic on a `void *` (SDCC treats the element size as 0)                                                                                  | A `uint8_t *`.                                        |
-| `sizeof (void)` or `sizeof` of a `void` expression (SDCC gives 0)                                                                             | `1`                                                   |
-| An `extern` declaration of an object in a block                                                                                               | A declaration at file scope.                          |
-| The value of an assignment to an 8-bit object from an 8-bit value of the other signedness or from a negative constant, such as `i = u8 = s8;` | Assign, then read the object.                         |
-| A bitwise operator between a negative constant and a constant expression with a binary operator, such as `-1 & (30 * 8)`                      | The result as one literal.                            |
+| Disallowed Construct                                                                                                                                      | Workaround                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Returning a struct or union from anything other than a variable (such as `return f();` or `return *p;`)                                                   | Assign the result to a local variable first, then `return` it.      |
+| Returning the same local struct or union variable from multiple `return` statements in one function                                                       | Use a single `return` statement for that variable.                  |
+| Using a struct-valued ternary (`?:`) with an operand other than a variable, a member access, or a compound literal (such as `c ? x : f()` or `c ? x : *p`) | Replace the ternary expression with `if` / `else`.                  |
+| Passing a struct argument other than a variable, a member access, an element of an array variable, or a compound literal (such as `use(f())` or `use(*p)`) | Copy the struct into a local variable and pass the local variable.  |
+| Taking the address of a compound literal at file scope (`&(T){...}`)                                                                                      | Define a named `static` object and take its address.                |
+| Using a designated initializer for a member of an anonymous struct or union inside a union, or of an anonymous union inside a struct                      | Assign the members at runtime instead.                              |
+| Performing pointer arithmetic on `void *` (SDCC treats `sizeof(void)` as `0`, so the pointer does not advance)                                            | Cast to `uint8_t *` before adding an offset.                        |
+| Evaluating `sizeof(void)` or `sizeof` on a `void` expression (evaluates to `0` in SDCC)                                                                   | Use `1` explicitly.                                                 |
+| Declaring an `extern` variable inside a function block                                                                                                    | Move the `extern` declaration to file scope.                        |
+| Chaining an assignment to an 8-bit variable from a value of opposite signedness or a negative constant (`i = u8 = s8;`)                                   | Perform the assignment in a separate statement before reading `u8`. |
+| Applying a bitwise operator between a negative constant and a compound constant expression (`-1 & (30 * 8)`)                                              | Replace the expression with a single precomputed literal.           |
 
-### Functions
+### Reentrancy and Calling Conventions
 
-Functions are not reentrant unless declared `__reentrant`. SDCC passes the second and later arguments, and keeps local variables, in fixed memory that belongs to the called function. This has three consequences:
+In SDCC's large memory model, functions are **non-reentrant by default**: local variables and the second and subsequent parameters are allocated at fixed memory locations owned by the callee. This has three practical consequences:
 
-- A function that is called both from an interrupt handler and from the main loop, or that calls itself, must be `__reentrant`.
-- A function pointer that is called with more than one argument must be declared `__reentrant`, and so must the functions it points to, because at a call through a pointer, SDCC cannot determine which function's memory should receive the arguments. `send_raw_hid` in `host_driver.h` is an example.
-- A `__naked` function that is defined in the same file as its caller must save every register it changes, except A, B, DPTR and PSW, because SDCC saves none around the call.
+- **Recursive functions and ISR-shared functions:** Any function that calls itself, or is called from both the main loop and an interrupt handler, must be marked `__reentrant`.
+- **Function pointers with multiple parameters:** When calling through a function pointer with two or more arguments, SDCC cannot statically determine the callee's parameter frame. Both the function pointer typedef and every target function assigned to it must be declared `__reentrant` (for example, `send_raw_hid` in `host_driver.h`).
+- **`__naked` functions:** If a `__naked` function is defined in the same translation unit as its caller, SDCC assumes registers other than `A`, `B`, `DPTR`, and `PSW` are preserved across the call. Save and restore any `R0–R7` registers modified inside the `__naked` function.
 
-### Memory
+### Memory Model and RAM Constraints
 
-`platform.mk` selects SDCC's large memory model, so variables are placed in external RAM (xRAM) unless declared otherwise. On the CH555, the linker places variables in 0x0100–0x0FFF. The USB buffers occupy 0x1000–0x13FF, and 0x1400–0x1FFF holds buffers at fixed addresses, such as the working copy of the EEPROM (`CH555_EEPROM_CODE_FLASH_XRAM`). On the SH68F90A, the linker places variables in 0x0000–0x0FFF, the whole xRAM, including the sector of the EEPROM (at most 512 bytes) that the EEPROM driver keeps there. The USB buffers are in the USB RAM at 0x1100–0x11FF, and the PWM registers of banks 0–3 are external SFRs at 0xFF80–0xFFFF, which are read and written with MOVX.
+`platform.mk` compiles all code with SDCC's `--model-large`, placing variables in external RAM (`__xdata` / xRAM) by default unless annotated otherwise.
 
-Direct RAM (0x08–0x7F) is small and shared by SDCC's spill locations (where it keeps values that do not fit in registers), bit variables and the stack. If new code adds spill locations, the link can fail, or too little stack can remain. Keep new variables in xRAM unless they are used on a time-critical path. When direct RAM runs out, add the files that use the most of it to `MCS51_FEWER_SPILLS_SRC`, which compiles them without some of SDCC's optimizations.
+| Memory Region | CH555                                                                                                                               | SH68F90A                                                                                                         |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **xRAM**      | `0x0100–0x0FFF`: general variables<br>`0x1000–0x13FF`: USB DMA buffers<br>`0x1400–0x1FFF`: fixed buffers (LED DMA, EEPROM RAM copy) | `0x0000–0x0FFF`: general variables and active 512-byte EEPROM sector buffer<br>`0x1100–0x11FF`: USB endpoint RAM |
+| **xSFRs**     | N/A                                                                                                                                 | `0xFF80–0xFFFF`: PWM bank 0–3 registers (accessed via `MOVX`)                                                    |
+| **Direct RAM**| `0x08–0x7F` (internal RAM shared by compiler spill slots, `bit` variables, and the hardware stack)                                  | `0x08–0x7F` (internal RAM shared by compiler spill slots, `bit` variables, and the hardware stack)               |
 
-The linker's memory map, `<target>.mem` in the build directory, shows the end of code, the use of xRAM and where the stack starts. `qmk compile` prints these lines after a build.
+Direct internal RAM (`0x08–0x7F`) is the tightest resource on the 8051. SDCC places register spill locations in direct RAM, and whatever remains above the spills and `bit` variables becomes the call stack. Avoid placing variables in `__data` / `__idata` unless required for timing-critical inner loops. If a build overflows direct RAM or leaves insufficient stack space (reported in `.build/<target>.mem` and printed at the end of `qmk compile`), add the heaviest translation units to `MCS51_FEWER_SPILLS_SRC` in `rules.mk` (`platform.mk` does this automatically for several core files when `VIA_ENABLE = yes`).
 
-On the SH68F90A, an instruction that accesses external RAM fails when it is at 0x10FE–0x1107 or at the same offset of another 8 KB block of code flash (Sinowealth; not in the datasheet). `flash_reserved.c` in the vendor directory fills 0x10F0–0x1107 and the matching ranges up to 0xD0F0–0xD107 with 0xA5, the OVL reset opcode, and the build places the code around them (see [Compiler driver](#compiler-driver)). `sinowealth_flash.py check`, which the build runs, refuses an image that has anything else there.
+#### SH68F90A Reserved Code Flash Ranges
 
-### Interrupt handlers
+On the Sinowealth SH68F90A, an undocumented hardware erratum causes `MOVX` instructions (external RAM accesses) to fail if placed at offsets `0x10FE–0x1107` within any 8 KB block of code flash. To prevent code from landing on those addresses, `platforms/mcs51/vendors/SINOWEALTH/flash_reserved.c` fills the seven 24-byte ranges `0x10F0–0x1107`, `0x30F0–0x3107`, ..., `0xD0F0–0xD107` with `0xA5` (the SH68F90A's `OVL` reset opcode), and the compiler driver packs object code around them. `util/sinowealth_flash.py check` verifies that these ranges contain only `0xA5`.
 
-SDCC adds a handler to the interrupt vector table only if `main.c` sees the handler's declaration. If a keyboard's code defines an interrupt handler, add the header that declares it to the keyboard's `rules.mk`:
+### Interrupt Handlers
+
+SDCC only emits an interrupt vector entry in `__interrupt_vect` if the handler's prototype is visible when compiling `main.c`. Whenever a keyboard or driver defines an interrupt handler, register its header in `rules.mk`:
 
 ```make
 MCS51_ISR_HEADERS += my_handler.h
 ```
 
-`platform.mk` adds each of these headers to the compiler options of `main.c` with `-include`.
+`platform.mk` passes each header in `MCS51_ISR_HEADERS` to `main.c` via `-include`.
 
-Define the handler with the `MCS51_ISR(name, num)` macro from `mcs51_isr.h`; `num` is one of the `INT_NO_*` constants of the MCU. With the Evision bootloader, the vector table is part of the bootloader, which saves all registers itself and calls the application's handler as a plain function. Because of that, SDCC compiles the handler as an ordinary function, not as an interrupt handler. If the handler calls no other function, SDCC may place its local variables in memory that functions of the main loop also use. Enclose each handler, and every function it calls that has local variables in memory, in `#pragma save`, `#pragma nooverlay` and `#pragma restore`. The handlers in this tree do this regardless of the bootloader.
+Define handlers using `MCS51_ISR(name, vector_num)` from `mcs51_isr.h`, where `vector_num` is one of the MCU's `INT_NO_*` constants:
 
-On the SH68F90A, MOVC reads the information area instead of the program while FLASHCON.FAC is set. A handler that reads code memory with MOVC, such as a table or a descriptor in code, saves FLASHCON, clears it, and restores it at the end.
+- **Preventing overlay corruption (`#pragma nooverlay`):** Under the Evision OEM bootloader (`evision-oem`), the hardware vector table resides in the bootloader, which saves registers and calls the application's handler at `0x3000 + 3*k` as a normal function (`RET`) rather than an `RETI` interrupt handler. Because SDCC sees a normal function, it may place the handler's local variables in the shared `OSEG` overlay area if the handler makes no further function calls, corrupting main-loop variables on interrupt. Always wrap interrupt handlers—and any leaf helper functions they call—in `#pragma save`, `#pragma nooverlay`, and `#pragma restore` (all handlers in this tree do so regardless of the bootloader).
+- **SH68F90A `FLASHCON` preservation:** On the SH68F90A, `MOVC` instructions read the flash information block instead of code flash whenever `FLASHCON.FAC` is set. Any ISR that reads constants or descriptors from code space (such as the USB interrupt handler) must save `FLASHCON`, clear it to `0x00`, and restore it before returning.
 
-### Changes to the QMK core
+### Modifying QMK Core Files
 
-Where SDCC cannot compile core code, the code is changed in one of two ways. A change that is also valid for GCC and has been submitted to QMK as a pull request is made without a guard, exactly as in the pull request. Any other change is placed under `#ifdef __SDCC`, with the original code in the `#else` branch and a comment at the guard that describes what SDCC does wrong and links the SDCC ticket.
+When QMK core code requires changes to compile cleanly under SDCC:
 
-### SDCC bug reports and feature requests
+1. If the change is clean, standard C that also works under GCC and has been submitted upstream to QMK, apply it unconditionally without `#ifdef __SDCC`.
+2. Otherwise, guard the change with `#ifdef __SDCC`, keep the original upstream code in the `#else` branch, and include a brief comment referencing the relevant SDCC bug or limitation.
 
-The following bugs and feature requests have workarounds in this tree, most of them guarded by `#ifdef __SDCC` or handled by the compiler driver:
+### SDCC Bug Reports and Feature Requests
+
+The following upstream SDCC tickets are worked around in this repository (either in `sdcc_cc.py` / `sdcc_check.query` or under `#ifdef __SDCC`):
 
 - [Feature Request 595: Weak linkage](https://sourceforge.net/p/sdcc/feature-requests/595/)
 - [Feature Request 1038: Compile case ranges as ranges instead of one case per value](https://sourceforge.net/p/sdcc/feature-requests/1038/)
 - [Bug 1900: calling inline function](https://sourceforge.net/p/sdcc/bugs/1900/)
 - [Bug 3857: Ternary operator in struct assignment using a function call fails](https://sourceforge.net/p/sdcc/bugs/3857/) (checked by the driver; no code in the build uses it)
-- [Bug 3886: Compiler don't create constant for compound literal](https://sourceforge.net/p/sdcc/bugs/3886/) (fixed after 4.6.0, in r16747)
+- [Bug 3886: Compiler don't create constant for compound literal](https://sourceforge.net/p/sdcc/bugs/3886/) (fixed after 4.6.0 in r16747)
 - [Bug 3979: error 147: excess elements in struct initializer](https://sourceforge.net/p/sdcc/bugs/3979/) (designated initializers into an anonymous struct: [comment 5099](https://sourceforge.net/p/sdcc/bugs/3979/#5099))
-- [Bug 4044: Initializer loses const qualifier](https://sourceforge.net/p/sdcc/bugs/4044/) (fixed after 4.6.0, in r16763)
+- [Bug 4044: Initializer loses const qualifier](https://sourceforge.net/p/sdcc/bugs/4044/) (fixed after 4.6.0 in r16763)
 - [Bug 4157: Struct returned from a function call is not copied to the caller](https://sourceforge.net/p/sdcc/bugs/4157/)
 - [Bug 4158: mcs51: second return of the same struct variable gives wrong values (large model)](https://sourceforge.net/p/sdcc/bugs/4158/)
 - [Bug 4159: Repeated typedef of a struct or union tag gives error 141](https://sourceforge.net/p/sdcc/bugs/4159/)
 
-## Source layout
+## Platform Architecture and Source Layout
 
-The files are arranged as in the ChibiOS platform: code shared by all 8051 MCUs is in `platforms/mcs51/`, and code for one MCU family is in `platforms/mcs51/vendors/<MCU_FAMILY>/`.
+Code shared across all 8051 targets lives in `platforms/mcs51/`, while vendor-specific support is under `platforms/mcs51/vendors/<MCU_FAMILY>/`:
 
-| Path                                  | Contents                                                                                                                                                    |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platforms/mcs51/`                    | Platform code: timer, GPIO interface, suspend, platform setup, the compiler driver and its helper files, MCU selection, bootloader selection.               |
-| `platforms/mcs51/vendors/WCH/`        | CH555 code: build rules (`CH555.mk`), the MCU interface (`mcs51_mcu.h`), defaults (`config.h`), port list, GPIO, chip ID, reset, data flash.                |
-| `platforms/mcs51/vendors/SINOWEALTH/` | SH68F90A code: build rules (`SH68F90.mk`), the register header (`sh68f90a.h`), the MCU interface, defaults, port list, GPIO, clock, delays, chip ID, reset. |
-| `platforms/mcs51/drivers/eeprom/`     | EEPROM drivers. `eeprom_ch555_code_flash.c` and `eeprom_sh68f90_code_flash.c` store QMK's EEPROM in the CH555's and the SH68F90A's code flash.              |
-| `platforms/mcs51/bootloaders/`        | `bootloader_jump()` for each bootloader.                                                                                                                    |
-| `lib/ch555/`                          | WCH's register header and support code (clock, delays, UART).                                                                                               |
-| `tmk_core/protocol/ch555/`            | USB stack for the CH555's USB controller.                                                                                                                   |
-| `tmk_core/protocol/sh68f90/`          | USB stack for the SH68F90A's USB controller.                                                                                                                |
+| Path                                  | Contents                                                                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platforms/mcs51/`                    | Core platform layer: millisecond timer, GPIO API, suspend handling, `platform_setup()`, `sdcc_cc.py`, and MCU/bootloader makefiles.         |
+| `platforms/mcs51/vendors/WCH/`        | CH555 vendor support: `CH555.mk`, `mcs51_mcu.h`, default `config.h`, `_pin_defs.h`, GPIO, chip ID, reset, and data flash driver.            |
+| `platforms/mcs51/vendors/SINOWEALTH/` | SH68F90A vendor support: `SH68F90.mk`, `sh68f90a.h` register definitions, `mcs51_mcu.h`, `_pin_defs.h`, GPIO, clock/delay, chip ID, reset.  |
+| `platforms/mcs51/drivers/eeprom/`     | Two-slot code-flash EEPROM drivers (`eeprom_ch555_code_flash.c` and `eeprom_sh68f90_code_flash.c`).                                         |
+| `platforms/mcs51/bootloaders/`        | `bootloader_jump()` implementations for each supported bootloader.                                                                          |
+| `lib/ch555/`                          | WCH CH555 register headers and vendor helper routines (clock, delays, UART).                                                                |
+| `tmk_core/protocol/ch555/`            | USB device stack for the CH555 USB controller.                                                                                              |
+| `tmk_core/protocol/sh68f90/`          | USB device stack for the SH68F90A USB controller.                                                                                           |
 
-### Build order and configuration
+### Configuration Include Order
 
-`builddefs/common_features.mk` is read first, then `platforms/mcs51/platform.mk`, which includes the vendor's `.mk`, and then the protocol's `.mk`. A vendor `.mk` therefore cannot test a variable that the protocol `.mk` sets. C defaults belong in a `config.h`, not in a conditional in a `.mk` file.
+During makefile evaluation, `builddefs/common_features.mk` runs before `platforms/mcs51/platform.mk` (which includes the vendor `.mk` file), and the USB protocol `.mk` file runs afterward. Consequently, a vendor `.mk` file cannot branch on variables defined by the protocol `.mk`. Place C configuration defaults in `config.h` files rather than makefile conditionals.
 
-`platform.mk` adds `vendors/<MCU_FAMILY>/<MCU_SERIES>/config.h`, `vendors/<MCU_FAMILY>/config.h` and `platforms/mcs51/config.h` to the build, in that order, if they exist. They are included after the keyboard's and the keymap's `config.h`, so each default must be guarded with `#ifndef` so that a keyboard's `config.h` can override it.
+`platform.mk` appends `vendors/<MCU_FAMILY>/<MCU_SERIES>/config.h`, `vendors/<MCU_FAMILY>/config.h`, and `platforms/mcs51/config.h` (when present) **after** the keyboard and keymap `config.h` files. Guard every default in platform and vendor `config.h` files with `#ifndef` so keyboards and keymaps can override them.
 
-The MCU's clock and print output are initialized in `platform_setup()`, through functions of `mcs51_mcu.h`.
+### GPIO Pin Encoding
 
-### Pins
+Pins are named `PORT<port>_<pin>` (for example, `PORT4_0` for `P4.0`) and encoded into a single byte: the port number occupies the upper 5 bits and the pin number (`0–7`) occupies the lower 3 bits. Because the 8051 can only shift by a variable count using a loop, each vendor's `gpio.c` provides a `pin_to_pinmask` lookup table.
 
-Pins are named `PORT<port>_<pin>`, for example `PORT4_0` for P4.0. A pin is stored in one byte: the port number in the upper five bits and the pin number in the lower three. The MCU's `_pin_defs.h` lists which ports exist. The 8051 can shift by a variable count only in a loop, so the pin mask is read from a table, `pin_to_pinmask`, which the MCU's `gpio.c` defines.
+8051 GPIO ports do not have internal pull-down resistors; calling `gpio_set_pin_input_low()` triggers a compile-time error.
 
-8051 ports have no pull-down resistors, so a call of `gpio_set_pin_input_low()` is a compile error.
+### EEPROM Drivers
 
-### EEPROM
+Setting `EEPROM_DRIVER = vendor` selects the MCU series' code-flash EEPROM driver in `builddefs/common_features.mk` (falling back to `transient` RAM-only storage if the MCU has no flash driver):
 
-With `EEPROM_DRIVER = vendor`, `common_features.mk` selects the EEPROM driver by `MCU_SERIES`. For the CH555 this is the code flash driver: the EEPROM is a copy in xRAM, saved to one of two slots at the top of the application's code space 2 seconds after the last write. The vendor `.mk` computes the size and address of the slots and lowers `CODE_SIZE` so that code is never linked into them. The SH68F90A driver uses the same slots with the MCU's 512-byte flash sectors: each slot is a whole number of sectors, and its 16-byte header is at the end of its last sector. It keeps only one sector of the EEPROM in xRAM and reads the others from the newest slot. Before `eeprom_write_block()` changes another sector, it saves the pending changes at once; a write that changes two sectors is saved at once as a whole. For an MCU without its own driver, `common_features.mk` selects the transient driver, which keeps the EEPROM in RAM only.
+- **CH555 (`eeprom_ch555_code_flash.c`):** Maintains a full working copy of the EEPROM in xRAM (`CH555_EEPROM_CODE_FLASH_XRAM`) and flushes dirty data to one of two alternating slots at the top of application code flash 2 seconds after the last write. `CH555.mk` reduces `CODE_SIZE` automatically so application code never overlaps the EEPROM slots.
+- **SH68F90A (`eeprom_sh68f90_code_flash.c`):** Uses two alternating multi-sector slots in code flash (512-byte sectors, with a 16-byte header at the end of each slot's final sector). To conserve xRAM, only a single 512-byte sector is cached in xRAM at a time while other sectors are read directly from the active flash slot; cross-sector writes flush the dirty sector before switching.
 
 ## Adding an MCU
 
-To port the platform to another 8051 MCU, add the following. The CH555 and SH68F90A ports use this layout.
+To port the `mcs51` platform to another 8051 microcontroller, follow the structure used by the CH555 and SH68F90A ports:
 
-1. **MCU selection.** A block in `platforms/mcs51/mcu_selection.mk` that sets `PROTOCOL`, `MCU_FAMILY`, `MCU_SERIES`, `IRAM_SIZE`, `XRAM_LOC`, `XRAM_SIZE`, `CODE_SIZE` and a default `F_CPU`.
-2. **Vendor directory.** `platforms/mcs51/vendors/<MCU_FAMILY>/` with:
-    - `<MCU_SERIES>.mk`, or `<MCU_FAMILY>.mk` if one file serves the whole family. It adds the directory's sources to the build.
-    - `mcs51_mcu.h`, which the platform's source files include. The CH555's copy is a short example. It must provide:
-        - the interrupt enable bit `EA`;
-        - `mcs51_clock_init()`, which sets the system clock to `F_CPU`;
-        - `mcs51_print_init()`, which initializes the output that `putchar()` writes to; for an MCU without a print output, an `#error` if `NO_PRINT` is not defined;
-        - `MCS51_TIMER_INIT()`, which starts a timer whose interrupt `INT_NO_TIMER` comes once per millisecond and enables that interrupt, and `MCS51_TIMER_RELOAD()`, which the handler runs on each tick (a reload, or the clearing of an overflow flag that the hardware does not clear);
-        - `mcs51_delay_us(n)` and `mcs51_delay_ms(n)`, which wait at least `n` microseconds or milliseconds, for `n` up to 65535.
-    - `_pin_defs.h`, the list of ports, and `gpio.c`, which implements the functions declared in `platforms/mcs51/gpio.h`. If the ports have no open-drain mode, `_pin_defs.h` defines `MCS51_NO_OPEN_DRAIN`, which makes `gpio_set_pin_output_open_drain()` a compile error.
-    - `mcu_reset.c` and, if the MCU has a chip ID, `hardware_id.c`. Without it, the platform's default `get_hardware_id()` returns zeros; to send no serial number instead, define `SERIAL_NUMBER_USE_HARDWARE_ID FALSE` in the keyboard's `config.h`.
-    - `config.h` with the MCU's defaults, such as `SERIAL_NUMBER_LENGTH`.
+1. **Register the MCU in `platforms/mcs51/mcu_selection.mk`:** Define `PROTOCOL`, `MCU_FAMILY`, `MCU_SERIES`, `IRAM_SIZE`, `XRAM_LOC`, `XRAM_SIZE`, `CODE_SIZE`, and a default `F_CPU`.
+2. **Create `platforms/mcs51/vendors/<MCU_FAMILY>/`:**
+    - `<MCU_SERIES>.mk` (or `<MCU_FAMILY>.mk`) to add the vendor source files and compiler flags to the build.
+    - `mcs51_mcu.h` providing the platform hardware interface:
+        - `EA` (global interrupt enable bit);
+        - `mcs51_clock_init()` to configure the system clock to `F_CPU`;
+        - `mcs51_print_init()` to initialize the UART used by `putchar()` (or emit an `#error` if `NO_PRINT` is not defined on an MCU without UART support);
+        - `MCS51_TIMER_INIT()` and `MCS51_TIMER_RELOAD()` to drive the 1 ms system tick interrupt (`INT_NO_TIMER`);
+        - `mcs51_delay_us(n)` and `mcs51_delay_ms(n)` to wait at least `n` microseconds or milliseconds (for `n` up to `65535`).
+    - `_pin_defs.h` and `gpio.c` implementing `platforms/mcs51/gpio.h` (define `MCS51_NO_OPEN_DRAIN` in `_pin_defs.h` if the MCU lacks open-drain outputs).
+    - `mcu_reset.c` and, if the MCU provides a unique chip ID, `hardware_id.c` (without it, the platform's default `get_hardware_id()` returns zeros; define `SERIAL_NUMBER_USE_HARDWARE_ID FALSE` in `config.h` to omit the USB serial number instead).
+    - `config.h` for MCU-specific defaults such as `SERIAL_NUMBER_LENGTH`.
+    - Place third-party vendor headers in `lib/<mcu>/`, or place clean-room register headers written from the datasheet directly in `platforms/mcs51/vendors/<MCU_FAMILY>/`.
+3. **Add an EEPROM driver (optional):** Implement a flash-backed driver in `platforms/mcs51/drivers/eeprom/` and wire its `MCU_SERIES` in `builddefs/common_features.mk`.
+4. **Add a USB protocol stack:** Implement the MCU's USB controller driver under `tmk_core/protocol/<name>/` and configure its endpoint numbers in `tmk_core/protocol/usb_descriptor.h` if they differ from QMK's defaults.
+5. **Add bootloader support:** Register the bootloader in `platforms/mcs51/bootloader.mk`, implement `bootloader_jump()` in `platforms/mcs51/bootloaders/<name>.c`, and wire any image post-processing or flash tool checks in `platforms/mcs51/platform.mk` and `platforms/mcs51/flash.mk`.
+6. **Update QMK CLI and schema definitions:** Add the processor and bootloader names to `lib/python/qmk/constants.py` (`MCS51_PROCESSORS`), `data/schemas/keyboard.jsonschema`, and `mcs51_processor_rules()` in `lib/python/qmk/info.py`.
 
-    The vendor's own register header and support code go in `lib/<mcu>/` if they are third-party code; a register header written from the datasheet goes in the vendor directory.
-
-3. **EEPROM.** A driver for the MCU's flash in `platforms/mcs51/drivers/eeprom/` and an entry for its `MCU_SERIES` in `common_features.mk`. Without one, `EEPROM_DRIVER = vendor` results in the transient driver.
-4. **USB.** A protocol in `tmk_core/protocol/<name>/`, and a block for it in `tmk_core/protocol/usb_descriptor.h` that sets the endpoint numbers if the USB controller's endpoints do not fit QMK's default numbering (the CH555 and the SH68F90A have one). Share code with the CH555 stack only after a second stack exists and it is clear which code the two have in common.
-5. **Bootloader.** An entry in `platforms/mcs51/bootloader.mk`, a `bootloaders/<name>.c` with `bootloader_jump()`, and an image rule in `platform.mk` if the bootloader accepts a different image format than the linked binary. If the bootloader has a flash tool in `util/`, its check in `platform.mk` and its branch of the `flash` target in `platforms/mcs51/flash.mk`.
-6. **QMK CLI and schema.** The processor in `MCS51_PROCESSORS` and its default bootloader in `lib/python/qmk/constants.py`, and the processor and bootloader names in `data/schemas/keyboard.jsonschema`. The processor's protocol in the map in `mcs51_processor_rules()` (`lib/python/qmk/info.py`).
-
-Check the timer setup against the MCU's datasheet in particular. 8051 variants differ in their timers and in the clock that drives them, and the platform's 1 ms tick depends on the count per tick being correct.
+When bringing up a new 8051 MCU, verify the timer prescaler and reload calculation against the datasheet carefully, as 8051 derivatives vary widely in their timer clock dividers.

@@ -1,408 +1,328 @@
-# QMK for 8051 keyboards
+# QMK for 8051 Keyboards
 
-This is a fork of [QMK](https://github.com/qmk/qmk_firmware) for keyboards using 8051 microcontrollers. Currently, a handful of Redragon keyboards using Evision MCUs from the WCH CH555 family or the Sinowealth SH68F90A are supported. Additional 8051 keyboards could potentially be supported but the amount of overlap in reusable platform code, not to mention backup and flash scripts, is uncertain. The [platform documentation](docs/platformdev_mcs51.md#adding-an-mcu) lists what a port to another MCU involves.
+This is an unofficial fork of [QMK](https://github.com/qmk/qmk_firmware) targeting keyboards built around 8051 microcontrollers, compiled with [SDCC](https://sdcc.sourceforge.net/). It currently supports wired Redragon keyboards using Evision MCUs from the WCH CH555 family (VS11K28A and VS11K33A) or the Sinowealth SH68F90A.
 
-_This is an unofficial QMK fork. Use at your own risk. You assume all risk for damages that may occur, including but not limited to loss of data, damages to hardware, or loss of business profits._
+_Use this software at your own risk. Flashing custom firmware can render your hardware inoperable if interrupted or used on an incompatible device._
 
-## Supported keyboards
+## Supported Keyboards
 
-| Keyboard                                       | MCU                 | Stock USB VID:PID | QMK USB VID:PID | State                          |
-| ---------------------------------------------- | ------------------- | ----------------- | --------------- | ------------------------------ |
-| [Redragon K551RGB-1](keyboards/redragon/k551/) | Evision VS11K28A    | `320f:5000`       | `5244:0551`     | Untested                       |
-| [Redragon K552RGB-2](keyboards/redragon/k552/) | Evision VS11K28A    | `320f:5000`       | `5244:0552`     | Untested                       |
-| [Redragon K580RGB](keyboards/redragon/k580/)   | Evision VS11K33A    | `320f:5000`       | `5244:0580`     | Tested on Linux and Windows 11 |
-| [Redragon K582RGB](keyboards/redragon/k582/)   | Evision VS11K28A    | `320f:5000`       | `5244:0582`     | Tested on Linux and Windows 11 |
-| [Redragon K589RGB](keyboards/redragon/k589/)   | Evision VS11K28A    | `320f:5000`       | `5244:0589`     | Untested                       |
-| [Redragon K668](keyboards/redragon/k668/)      | Sinowealth SH68F90A | `258a:0049`       | `5244:0668`     | Tested on Linux and Windows 11 |
+| Keyboard                                       | Target          | MCU                 | Stock USB ID | QMK USB ID  | Status                         |
+| ---------------------------------------------- | --------------- | ------------------- | ------------ | ----------- | ------------------------------ |
+| [Redragon K551RGB-1](keyboards/redragon/k551/) | `redragon/k551` | Evision VS11K28A    | `320f:5000`  | `5244:0551` | Untested                       |
+| [Redragon K552RGB-2](keyboards/redragon/k552/) | `redragon/k552` | Evision VS11K28A    | `320f:5000`  | `5244:0552` | Untested                       |
+| [Redragon K580RGB](keyboards/redragon/k580/)   | `redragon/k580` | Evision VS11K33A    | `320f:5000`  | `5244:0580` | Tested on Linux and Windows 11 |
+| [Redragon K582RGB](keyboards/redragon/k582/)   | `redragon/k582` | Evision VS11K28A    | `320f:5000`  | `5244:0582` | Tested on Linux and Windows 11 |
+| [Redragon K589RGB](keyboards/redragon/k589/)   | `redragon/k589` | Evision VS11K28A    | `320f:5000`  | `5244:0589` | Untested                       |
+| [Redragon K668](keyboards/redragon/k668/)      | `redragon/k668` | Sinowealth SH68F90A | `258a:0049`  | `5244:0668` | Tested on Linux and Windows 11 |
 
-This root readme covers information common to all of the above keyboards. See the individual keyboard readmes for information specific to each (bootloader checks, keymaps, lighting, and hardware). Keyboards with a CH555-family MCU (the Evision VS11K28A and VS11K33A) and keyboards with a Sinowealth SH68F90A have different bootloaders and use different scripts to back up and flash. Where the steps differ, each has its own subsection.
+Many Redragon keyboards have multiple hardware revisions (such as wireless variants or boards using Sonix ARM MCUs). **Only wired keyboards whose stock USB VID:PID matches the table above are supported.** See each keyboard's directory for board-specific keymaps, shortcuts, and hardware notes.
 
-## Before you flash
+## Prerequisites
 
-- **Verify your keyboard is supported**: If the stock USB VID:PID does not match what's shown in the table above, your keyboard is not supported by this fork.
-- Back up your keyboard's stock firmware, see [step 1](#1-back-up-the-stock-firmware) below.
-- Notice the same stock USB VID:PID is used for several keyboard models. The stock bootloaders do not check that an image was written for the correct keyboard model before flashing it. Make sure you only flash firmware images designed for your keyboard model.
-
-**CH555 keyboards**
-
-- Entering the bootloader erases the boot marker. The keyboard stays in the bootloader until a flash completes, even if you replug the USB cable. Make sure you are ready to flash a firmware image before booting to the bootloader.
-- The CH555 has no write protection for the Evision bootloader region of flash storage. A single "enable" bit allows writes to all of code flash. Be careful when editing addresses in flash storage code; if you accidentally corrupt the bootloader's code, the keyboard will no longer start. The recovery option (which is unproven on these keyboards) requires a hardware modification: hold pin P1.5 of the chip low while you plug in the keyboard. From there, it is possible to [flash through the WCH bootloader](#flashing-through-the-wch-bootloader-ch555-keyboards).
-
-**SH68F90A keyboards**
-
-- Entering the bootloader does not erase anything. If you replug the keyboard, the firmware starts again. Once `util/sinowealth_flash.py` has erased the firmware, the keyboard stays in the bootloader until a flash completes, even if you replug the USB cable.
-- The ISP bootloader does not have a built-in held key check to decide whether to stay at the bootloader or start the firmware. When stock firmware is running, `util/sinowealth_flash.py` reboots the keyboard to the bootloader. Once QMK is flashed, you can reach the bootloader by holding Esc while plugging in the keyboard, or by pressing Fn+Esc while QMK is running. If you flash an image that does not start, none of these options work, and the keyboard can only be recovered with a hardware programmer on the MCU's debug pins.
-- `sinowealth_flash.py` refuses to flash an image that is missing bootloader jump support, but it cannot check whether or not QMK will reach that point.
-
-## Requirements
-
-**To back up and flash,** you need Python 3 on Linux or Windows.
-
-- On Linux, the scripts need access to the keyboard's hidraw and USB device nodes. Install udev rules and make sure your user is in the `plugdev` group. For example, on Debian/Ubuntu distributions:
-
+- **Python 3 on Linux or Windows** to run the backup and flash scripts (which use only the Python standard library; macOS is not supported).
+    - **Linux:** Install the udev rules so your user can access the keyboard's `hidraw` and USB device nodes, and confirm your user is in the `plugdev` group (view current groups with `groups`):
+        ```sh
+        sudo cp util/udev/70-redragon.rules /etc/udev/rules.d/
+        # Required only for Sinowealth SH68F90A keyboards (such as the K668):
+        sudo cp util/udev/70-sinowealth-isp.rules /etc/udev/rules.d/
+        sudo udevadm control --reload && sudo udevadm trigger
+        ```
+    - **Windows:** Install Python from [python.org](https://www.python.org/downloads/windows/) or the Microsoft Store. No additional drivers are needed. Windows Smart App Control can block unsigned Python builds (such as those installed via `uv`) from loading required DLLs. Close any running Redragon software before backing up or flashing, and run commands in PowerShell.
+- **Docker** (or Docker Desktop on Windows) to build firmware in a container without installing compiler tools locally, or a [local SDCC + QMK toolchain](#building-with-a-local-toolchain).
+- **The `lib/lufa` git submodule:** Clone this repository with `--recurse-submodules`, or initialize the submodule in an existing clone:
     ```sh
-    groups # Verify output includes: plugdev
-
-    # Redragon keyboards
-    sudo cp util/udev/70-redragon.rules /etc/udev/rules.d/
-
-    # Sinowealth ISP bootloader (only needed if your keyboard has an SH68F90A MCU)
-    sudo cp util/udev/70-sinowealth-isp.rules /etc/udev/rules.d/
-
-    # WCH ISP bootloader (only needed if your keyboard has a CH555 MCU and you want to remove the Evision bootloader)
-    sudo cp util/udev/70-wch-isp.rules /etc/udev/rules.d/
-
-    # Reload rules
-    sudo udevadm control --reload && sudo udevadm trigger
+    git submodule update --init lib/lufa
     ```
+- **A second keyboard** connected to your computer when flashing. Once the flash process erases the firmware (or enters the Evision bootloader on CH555 keyboards), the target keyboard cannot type until a firmware image is flashed.
 
-- On Windows, install Python from [python.org](https://www.python.org/downloads/windows/) or the Microsoft Store. No additional drivers are needed. Windows blocks some of the operations needed when using an unsigned version of Python, for example those installed by `uv`. Make sure no Redragon software is running when you back up and flash, as it uses the same interface as the scripts.
+## Getting Started
 
-**To build,** you need Docker or the full QMK toolchain described in [Development: Build](#build). The `lib/lufa` submodule must be available; either clone this repository with `git clone --recurse-submodules ...`, or after cloning run `git submodule update --init lib/lufa`.
+Run all commands from the root of this repository. On Linux, use `python3` if `python` is not aliased to Python 3.
 
-## Getting started
+The backup and flash scripts (`util/evision_dump.py`, `util/evision_flash.py`, and `util/sinowealth_flash.py`) run in **dry-run mode by default** and print what they would do without modifying the keyboard. Pass `--send` when you are ready to execute the operation.
 
-This section covers the steps to back up, build, flash, and restore firmware common to all supported keyboards.
+In the examples below, replace `k580` / `5244:0580` (for CH555 keyboards) or `k668` / `5244:0668` (for SH68F90A keyboards) with your keyboard's name and QMK USB ID from the [Supported Keyboards](#supported-keyboards) table.
 
-**Tips**
+### 1. Verify and Back Up Stock Firmware
 
-- Commands should be run from the project root.
-- On Windows, use PowerShell, not Command Prompt.
-- `python` is assumed to be v3. If your installation of Python does not alias `python`, write `python3` instead.
-    - On Debian/Ubuntu, you can install the alias with `sudo apt install python-is-python3`.
-- The `util/evision_dump.py`, `util/evision_flash.py`, and `util/sinowealth_flash.py` scripts are "dry run" by default. After confirming the output is what you'd expect, you can enable real interaction with your keyboard by passing argument `--send`.
+Always back up your factory firmware before flashing QMK for the first time.
 
-### 0. Preliminary setup
+#### CH555 keyboards (`k551`, `k552`, `k580`, `k582`, `k589`)
 
-The commands in the following sections expect two shell variables to be set, identifying your keyboard: `KB` and `QMK_ID`. `KB` is the keyboard's directory under `keyboards/redragon/`. `QMK_ID` is the USB ID that QMK enumerates as on that keyboard. The values for each keyboard are:
-
-| Keyboard  | KB   | QMK_ID    |
-| --------- | ---- | --------- |
-| K551RGB-1 | k551 | 5244:0551 |
-| K552RGB-2 | k552 | 5244:0552 |
-| K580RGB   | k580 | 5244:0580 |
-| K582RGB   | k582 | 5244:0582 |
-| K589RGB   | k589 | 5244:0589 |
-| K668      | k668 | 5244:0668 |
-
-For example, when flashing the K580RGB from Linux, set environment variables:
-
-```
-export KB=k580 QMK_ID=5244:0580
-```
-
-Or, when flashing the K552RGB-2 from Windows, set PowerShell variables:
-
-```
-$KB = "k552"; $QMK_ID = "5244:0552"
-```
-
-_Tip: For all of the sections below, you can check the mode your keyboard is in:_
-
-- _CH555 keyboards: `python -I util/evision_flash.py status` returns `bootloader`, `app` (stock firmware), or `QMK`._
-- _SH68F90A keyboards: `python -I util/sinowealth_flash.py status` lists the keyboard as `ISP bootloader`, `stock firmware`, or `QMK` with the keyboard's name._
-
-### 1. Back up the stock firmware
-
-#### CH555 keyboards
-
-Read the 64 KB of flash, including the bootloader, to a file:
+Check that the keyboard is detected (`status` reports `app` for stock firmware, `bootloader`, or `QMK`), read the full 64 KB flash, and extract the application region:
 
 ```sh
-python -I util/evision_dump.py --out ${KB}_stock.bin --send
+python -I util/evision_flash.py status
+python -I util/evision_dump.py --out k580_stock.bin --send
+python -I util/evision_flash.py extract k580_stock.bin k580_stock_app.bin
 ```
 
-The dump prints whether the boot marker `AA 55 33 CC` is at the expected position: `0x27C0`. **If it is not, the flash layout below does not apply to your keyboard and you should stop here; this fork is not compatible with your keyboard!**
+`evision_dump.py` reads the flash twice while the stock firmware is running and saves `k580_stock.bin` only if both reads match. It also checks that the boot marker `AA 55 33 CC` is present at `0x27C0`. **If the boot marker is not at `0x27C0`, stop here—your keyboard uses a different flash layout and is not compatible with this fork.**
 
-_Note: In some dumps, 0xF400–0xFBFF (part of the WCH factory bootloader) reads as zeros, while in others the whole factory bootloader is present. This does not affect the backup, since only the application region is flashed back._
+Keep both `k580_stock.bin` (the full 64 KB dump including the bootloader) and `k580_stock_app.bin` (the application image used to restore stock firmware). Note that `0xF400–0xFBFF` in the WCH factory bootloader area reads as zeros on some units; this is normal and does not affect restoring stock firmware.
 
-Extract the app portion of the firmware (i.e. remove the bootloader) from the dumped file:
+#### SH68F90A keyboards (`k668`)
+
+Check that the keyboard is detected (`status` reports `stock firmware`, `ISP bootloader`, or `QMK`) and back up the full 64 KB flash:
 
 ```sh
-python -I util/evision_flash.py extract ${KB}_stock.bin ${KB}_stock_app.bin
+python -I util/sinowealth_flash.py status
+python -I util/sinowealth_flash.py backup k668_stock.bin --send
 ```
 
-#### SH68F90A keyboards
+The script reboots the keyboard into the Sinowealth ISP bootloader, reads the flash twice, saves `k668_stock.bin` if both reads match, and restarts the stock firmware. No separate extract step is needed.
 
-Read the 64 KB of flash, including the bootloader, to a file:
+### 2. Build QMK
+
+`util/mcs51_build.py` builds the firmware inside a Docker container (building the container image takes a few minutes on the first run):
 
 ```sh
-python -I util/sinowealth_flash.py backup ${KB}_stock.bin --send
+# Build the default keymap (uses the MCU chip ID as the USB serial number)
+python -I util/mcs51_build.py redragon/k580
+
+# Or build the VIA keymap (optionally specifying the serial number from your keyboard's label)
+python -I util/mcs51_build.py redragon/k580 via --serial RDK580RGB00000000000
 ```
 
-The script reboots the keyboard to the bootloader, reads the flash twice, saves the file only if both reads are the same, and then restarts the stock firmware. The backup can be flashed without changes. There is no extract step.
-
-### 2. Build with Docker
-
-`util/mcs51_build.py KEYBOARD [KEYMAP] [--serial SERIAL]` builds the firmware inside a Docker container so that you do not need to install the build toolchain on your system (SDCC, clang, and the QMK CLI). The first build creates the Docker image, which takes a few minutes. Subsequent builds are faster. If you would rather install the build toolchain on your system, see section [Development: Build](#build).
-
-#### Examples
-
-Example 1: Build the `default` keymap for your device and use the microcontroller chip ID for the USB serial number:
-
-```sh
-python -I util/mcs51_build.py redragon/$KB
-# Output file: redragon_${KB}_default.bin (CH555) or redragon_${KB}_default.hex (SH68F90A)
-```
-
-Example 2: Build the `via` keymap for your device and manually provide the serial number from the sticker on the back of your keyboard:
-
-```sh
-python -I util/mcs51_build.py redragon/$KB via --serial RDK580RGB00000000000
-# Output file: redragon_${KB}_via.bin (CH555) or redragon_${KB}_via.hex (SH68F90A)
-```
+The compiled firmware is written to the repository root as `redragon_<kb>_<keymap>.bin` for CH555 keyboards or `redragon_<kb>_<keymap>.hex` for SH68F90A keyboards.
 
 ### 3. Flash QMK
 
+Several Redragon keyboards share the same stock and bootloader USB IDs, and the stock bootloaders do not verify which model an image was built for. Double-check that you are flashing the image built for your exact keyboard model, and make sure a second keyboard is connected before proceeding.
+
 #### CH555 keyboards
 
-_Make sure you have a second keyboard available before flashing. Once the keyboard reboots to the bootloader, you cannot type on it, nor can it be replugged to boot like normal. You **must** flash a firmware image before it will boot like normal._
-
-If your keyboard is running stock firmware, enter the bootloader with:
+If your keyboard is currently running **stock firmware**, reboot it into the Evision bootloader:
 
 ```sh
 python -I util/evision_flash.py enter --send
 ```
 
-Otherwise, if your keyboard is running QMK, type Fn+Esc or hold Esc when plugging in the keyboard to enter the bootloader.
+If your keyboard is already running **QMK**, enter the bootloader by pressing **Fn+Esc** or by holding **Esc** while plugging in the keyboard. (Once in the Evision bootloader, the boot marker is erased and the keyboard stays in the bootloader—even across USB replugs—until a flash completes.)
 
-Verify your keyboard is in the expected mode with `python -I util/evision_flash.py status`, and then flash QMK:
+Flash the compiled image:
 
 ```sh
-python -I util/evision_flash.py flash redragon_${KB}_default.bin --expect $QMK_ID --send
+python -I util/evision_flash.py flash redragon_k580_default.bin --expect 5244:0580 --send
 ```
 
-`flash` checks the image before it erases anything, writes only the application region 0x2800–0xEFBF (i.e. it does not overwrite the bootloader), and then waits for the `--expect` ID from the same USB port. If a flash fails or is interrupted, the keyboard remains at the bootloader and you can try running the command again.
-
-_Tip: Include argument `--poll` at the end of the above flash command to make the script wait for your keyboard to reach the bootloader before flashing. This lets you execute the command and then press Fn+Esc afterwards._
+The script validates the image before erasing anything, writes only the application region (`0x2800–0xEFBF`) while leaving the bootloader untouched, and waits for the `--expect` USB ID to enumerate. You can also pass `--poll` (or run `qmk flash` with a local toolchain) so the script waits up to 15 seconds for you to press **Fn+Esc**. If a flash is interrupted, the keyboard stays in the bootloader and you can run the `flash` command again.
 
 #### SH68F90A keyboards
 
-_Make sure you have a second keyboard available before flashing. Once the flash script has erased the firmware, you cannot type on the keyboard until a flash completes._
-
-Flash QMK. The same command works from the stock firmware and from QMK:
+The same command flashes QMK whether the keyboard is currently running stock firmware or QMK:
 
 ```sh
-python -I util/sinowealth_flash.py flash redragon_${KB}_default.hex --expect $QMK_ID --send
+python -I util/sinowealth_flash.py flash redragon_k668_default.hex --expect 5244:0668 --send
 ```
 
-The script first reboots the keyboard to the bootloader if not already there and then checks that the bootloader is recognized before proceeding. Once the bootloader is verified, the script erases and writes 0x0000–0xEFFF, which excludes the bootloader region. After flashing, the write is verified and the keyboard reboots only if successful. Finally, the script waits for the `--expect` ID. If a flash fails or is interrupted, the keyboard stays in the bootloader, and you can retry flashing.
+The script reboots the keyboard into the ISP bootloader if needed, verifies the bootloader, erases and writes the application region (`0x0000–0xEFFF`), reads the flash back to verify the write, and restarts the keyboard. If a flash fails after the erase step, the keyboard remains in the ISP bootloader across replugs so you can re-run the command.
 
-### Restore stock firmware (if needed)
+### Restoring Stock Firmware
 
 #### CH555 keyboards
 
-The `evision_flash.py` script only accepts stock images, which it recognizes by the stock firmware's command to enter the bootloader, and images that have the feature "hold Esc when plugging in to reach the bootloader". All QMK images have this feature. If the firmware backup you made earlier is unrecognized by the script, you can modify your stock firmware to include the feature:
+Enter the bootloader (**Fn+Esc** in QMK) and flash the extracted stock application image from Step 1:
 
 ```sh
-# Notice _app in filename
-python -I util/evision_oem_image.py stock ${KB}_stock_app.bin ${KB}_stock_esc.bin
+python -I util/evision_flash.py flash k580_stock_app.bin --send
 ```
 
-Reboot your keyboard to the bootloader and flash the backup image with:
+For safety, `evision_flash.py` only flashes images that either contain the known stock bootloader-entry sequence or start with QMK's hold-Esc bootloader check. If your stock backup is rejected as unrecognized, add the hold-Esc check to it first and flash the modified file:
 
 ```sh
-# Use _app for the unmodified stock backup image or _esc for the modified backup
-python -I util/evision_flash.py flash ${KB}_stock_app.bin --send
+python -I util/evision_oem_image.py stock k580_stock_app.bin k580_stock_esc.bin
+python -I util/evision_flash.py flash k580_stock_esc.bin --send
 ```
 
-To compare the image flashed on your keyboard with a backup image:
+To verify the restored firmware against your backup once stock firmware is running:
 
 ```sh
 python -I util/evision_dump.py --start 0x2800 --end 0xEFC0 --out readback.bin --send
-# Use _app for the unmodified stock backup image or _esc for the modified backup
-python -I util/evision_flash.py verify readback.bin ${KB}_stock_app.bin
+python -I util/evision_flash.py verify readback.bin k580_stock_app.bin
 ```
 
-_Tip: The data flash region (0xF000–0xF3FF) is unused by stock and is not erased when stock is restored. QMK stores some settings there (e.g. lighting). To clear it, press Fn+Ctrl+Backspace (see [Clearing saved settings](#clearing-saved-settings)) before you restore the stock firmware._
+_Tip: QMK stores lighting settings in the CH555 data flash (`0xF000–0xF3FF`), which stock firmware does not use and flashing does not erase. Press **Fn+Ctrl+Backspace** before restoring stock firmware if you want to clear data flash first._
 
 #### SH68F90A keyboards
 
-Flash the backup made in step 1:
+Flash the 64 KB backup file from Step 1:
 
 ```sh
-python -I util/sinowealth_flash.py flash ${KB}_stock.bin --send
+python -I util/sinowealth_flash.py flash k668_stock.bin --send
 ```
 
-The script writes only the firmware region of the backup (0x0000–0xEFFF). The write is subsequently verified.
+The script writes and verifies the firmware region (`0x0000–0xEFFF`) and restarts the stock firmware.
 
-## Flashing through the WCH bootloader (CH555 keyboards)
+## Using the Keyboard
 
-The CH555 has a second bootloader, from WCH, the maker of the chip. It is at 0xF400, outside the range that the Evision bootloader erases, and it can write all of 0x0000–0xEFFF. An image you flash through it starts at 0x0000 instead of 0x2800, so it has about 10 KB more room. The first flash through the WCH bootloader erases the Evision bootloader together with the stock firmware. From then on, a dump of your keyboard's original flash is the only copy of the Evision bootloader you have, and flashing that dump is the only way to restore it.
+### Common Shortcuts
 
-This is for people who want more space for their own keymap and accept a keyboard with only an ISP bootloader. The switch and the return to stock have been tested on a K580RGB and a K582RGB. The scripts run on Linux only: they reach the WCH bootloader through usbfs, which has no Windows counterpart. The `70-wch-isp.rules` udev rule mentioned in [Requirements](#requirements) must be installed:
+All supported keyboards provide the following `Fn` layer shortcuts in their default layouts:
 
-```sh
-sudo cp util/udev/70-wch-isp.rules /etc/udev/rules.d/
-sudo udevadm control --reload && sudo udevadm trigger
-```
+| Shortcut              | Action                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------- |
+| **Fn+Esc**            | Enter the bootloader (`QK_BOOT`)                                                               |
+| **Fn+Win**            | Toggle Win Lock (disables the Windows/GUI key)                                                 |
+| **Fn+Ctrl+Backspace** | Clear all saved settings and restart the keyboard (`EE_CLR`)                                   |
+| **Fn+F1–F12**         | Media and application shortcuts matching the stock keycap legends (see each keyboard's README) |
 
-### Build an image for the WCH bootloader
+In VIA builds, mapping `EE_CLR` to a key also requires holding **Ctrl** when pressing that key to prevent accidental resets.
 
-Set the bootloader in your keymap's `rules.mk`:
+### Keymaps (`default` and `via`)
 
-```make
-BOOTLOADER = wch-isp
-```
+Every supported keyboard includes a `default` keymap and a `via` keymap with the same base layout, `Fn` layer, and lighting controls:
 
-and build as usual, for example with `python -I util/mcs51_build.py redragon/$KB mykeymap`. For a one-off build without a keymap of your own, pass `-e BOOTLOADER=wch-isp` to `qmk compile`. The build process checks the generated image with `util/wch_isp.py check`. Flash scripts only accept images they are designed to flash; `util/evision_flash.py` refuses an image built for the WCH bootloader and `util/wch_isp.py` refuses one built for the Evision bootloader.
+- **`default`:** Keymap changes require editing the source code, rebuilding, and reflashing.
+- **`via`:** Allows live remapping of 3 layers and macros (~1.2–1.4 KB macro space) in a WebHID-supported browser such as Chrome or Chromium. Layers 0 and 1 start as the default keymap, and layer 2 starts with transparent keys.
 
-### Switch
+To configure your keyboard in VIA:
 
-_Make sure you have a second keyboard available. From the moment the Evision bootloader starts until the switch is complete, this keyboard does not type._
+1. Build and flash the `via` keymap (`redragon_<kb>_via.bin` or `redragon_<kb>_via.hex`).
+2. Open [usevia.app](https://usevia.app) in Chrome or Chromium and enable **Show Design tab** in the **Settings** tab.
+3. In the **Design** tab, load `keyboards/redragon/<kb>/keymaps/via/redragon_<kb>_via.json`.
+4. In the **Configure** tab, authorize your keyboard.
 
-While the keyboard is running stock firmware, one command performs the switch:
+CH555 keyboards also include a `via_isp` keymap (`BOOTLOADER = wch-isp`) that reclaims 10 KB of flash to enable tap-hold keys, one-shot keys, Grave Escape, Space Cadet, and Magic keycodes. Using `via_isp` requires replacing the stock Evision bootloader on Linux; see [WCH ISP Bootloader](docs/wch_isp_bootloader.md) for trade-offs and instructions.
 
-```sh
-python -I util/evision_wch_switch.py redragon_${KB}_mykeymap.bin ${KB}_full.bin --expect $QMK_ID --send
-# redragon_${KB}_mykeymap.bin is the QMK firmware built with BOOTLOADER=wch-isp
-# ${KB}_full.bin is the (recommended) filename of the stock flash dump to be output
-```
+### Settings Persistence
 
-The script reads a 64 KB dump of the flash into `${KB}_full.bin` and refuses to continue without it. It then starts the Evision bootloader and flashes a stepping stone image through it. The stepping stone is a small program whose purpose is to call the WCH bootloader. The script then flashes your image through the WCH bootloader. Run the command without `--send` first to see the keyboard's state and the steps the script would take.
+How settings are stored—and what survives a firmware reflash—depends on the microcontroller:
 
-On a K580RGB, the WCH bootloader cannot read flash in the session that the stepping stone starts, so the script erases the flash, asks you to unplug the keyboard and plug it in again, and writes after that. On a K582RGB the script writes in the same session because the WCH bootloader on that chip can read flash in the same session.
+| Setting Type                         | CH555 (`default`)            | CH555 (`via` / `macro`)      | SH68F90A (`default` / `via`) |
+| ------------------------------------ | ---------------------------- | ---------------------------- | ---------------------------- |
+| Lighting and board-specific settings | Data flash (survives flash)  | Data flash (survives flash)  | Code flash (erased on flash) |
+| QMK settings (`eeconfig`)            | RAM only (lost on power-off) | Code flash (erased on flash) | Code flash (erased on flash) |
+| VIA keymaps and macros               | N/A                          | Code flash (erased on flash) | Code flash (erased on flash) |
 
-If a step fails, run the same command again. The script checks whether the keyboard is in the stock firmware, in the Evision bootloader, or in the WCH bootloader and continues from there (so long as the stock dump from the first run exists).
+- **Code flash store:** QMK's two-slot EEPROM store in code flash (~2 KB in `via` and `macro` keymaps; 496 bytes in the K668 `default` keymap) saves changes 2 seconds after the last edit (the LEDs blink briefly on CH555 boards when saving). The build checks that application code does not overlap the store. Old settings are erased only after the new copy is fully written, so power loss during a save preserves the previous state.
+- **Saving layouts before reflashing:** Flashing a new firmware image erases the entire application region in code flash, resetting any VIA customizations or macros stored there. Always export your VIA layout in [usevia.app](https://usevia.app) before flashing a new build, then import it afterward.
+- **Backing up code flash settings on SH68F90A:** Because SH68F90A keyboards also store lighting and Win Lock settings in code flash, you can carry them over when reflashing the **same keymap**: wait 2 seconds after your last change so it is saved, back up the running QMK flash (`python -I util/sinowealth_flash.py backup k668_qmk.bin --send`), and pass `--settings k668_qmk.bin` to `sinowealth_flash.py flash`. The backup and the new image must be for the same keymap—using a backup from a different keymap can leave multiple stores in flash or overlap application code. (Note that QMK's VIA code still resets dynamic keymaps and macros if the firmware build date changes, so use VIA's own save/load feature for layouts.)
 
-### Flash the next image
+### Lighting Controls and Modes
 
-Fn+Esc, or Esc held while plugging in, now starts the WCH bootloader (USB VID:PID `4348:55e0`) instead of the Evision bootloader. Flash with `qmk flash`, or with:
+All supported keyboards use a custom hardware RGB driver controlled directly from the keyboard (lighting is not configurable through VIA). Lighting adjustments are saved automatically after 3 seconds on CH555 keyboards and after 2 seconds on SH68F90A keyboards. All key, side, and indicator LEDs turn off while the USB host is suspended.
 
-```sh
-python -I util/wch_isp.py flash redragon_${KB}_mykeymap.bin --expect $QMK_ID --send
-```
+#### Key Lighting Shortcuts
 
-Add `--poll` to start the command before you press Fn+Esc. On a K580RGB, the script asks you at every flash to unplug the keyboard and plug it in again once, as during the switch. If a flash fails after the erase, the keyboard starts the WCH bootloader every time you plug it in until a flash completes, so you can run the command again.
+Keyboards with a standard 6-key navigation cluster (**Ins**–**PgDn**) use the shortcuts below; keyboards with a different layout list their lighting shortcuts in their own README.
 
-### Restore the Evision bootloader and the stock firmware
+| Setting    | Next Step   | Previous Step     |
+| ---------- | ----------- | ----------------- |
+| Mode       | **Fn+Ins**  | **Fn+Shift+Ins**  |
+| Color      | **Fn+Home** | **Fn+Shift+Home** |
+| Saturation | **Fn+PgUp** | **Fn+Shift+PgUp** |
+| Brightness | **Fn+Del**  | **Fn+Shift+Del**  |
+| Speed      | **Fn+End**  | **Fn+Shift+End**  |
+| On / Off   | **Fn+PgDn** |                   |
 
-Flash the dump from the switch through the WCH bootloader:
+#### Key Lighting Modes
 
-```sh
-python -I util/wch_isp.py flash ${KB}_full.bin --expect 320f:5000 --send
-```
+| #   | Mode             | Description                                                                  |
+| --- | ---------------- | ---------------------------------------------------------------------------- |
+| 1   | Static           | Solid single color across all keys                                           |
+| 2   | Rainbow          | Static rainbow gradient from left to right                                   |
+| 3   | Reversed rainbow | Static rainbow gradient from right to left                                   |
+| 4   | Wave (default)   | Animated rainbow wave moving left to right                                   |
+| 5   | Reversed wave    | Animated rainbow wave moving right to left                                   |
+| 6   | Color cycle      | All keys smoothly cycle through the color spectrum together                  |
+| 7   | Breathing        | All keys fade in and out together                                            |
+| 8   | Rainbow rows     | Static rainbow with a distinct color per key row                             |
+| 9   | Wave rows        | Animated rainbow wave moving top to bottom across rows                       |
+| 10  | Chevron          | Animated rainbow chevron (`>`) moving left to right                          |
+| 11  | Out-in           | Animated rainbow moving from the left and right edges toward the center      |
+| 12  | Raindrops        | Solid base color with random keys shifting to nearby hues                    |
+| 13  | Reactive         | Keys light up when pressed and fade out                                      |
+| 14  | Heatmap          | Keys light up when pressed, shifting color temperature with typing frequency |
 
-This writes 0x0000–0xEFFF of the dump: the Evision bootloader, the boot marker, and the stock firmware. The keyboard then starts the stock firmware, and the Evision bootloader can be used again as before. The data flash (0xF000–0xF3FF, which is not used by stock) is not written. If you want QMK's settings cleared from it, press Fn+Ctrl+Backspace before you restore.
+#### Side Lighting Modes (K580 and K668)
 
-## Using the keyboard
+Keyboards with side RGB strips (the [K580](keyboards/redragon/k580/) and [K668](keyboards/redragon/k668/)) control their side lighting independently from the key lighting using board-specific `Fn` shortcuts documented in each keyboard's README:
 
-### Keymaps: `default` and `via`
+| #   | Mode              | Description                                           |
+| --- | ----------------- | ----------------------------------------------------- |
+| 1   | Static            | Solid single color across the side strips             |
+| 2   | Rainbow (default) | Static rainbow gradient along the strips              |
+| 3   | Reversed rainbow  | Static rainbow gradient in the opposite direction     |
+| 4   | Wave              | Animated rainbow wave along the strips                |
+| 5   | Reversed wave     | Animated rainbow wave in the opposite direction       |
+| 6   | Color cycle       | Side strips cycle through the color spectrum together |
+| 7   | Breathing         | Side strips fade in and out together                  |
 
-Each keyboard has a `default` and a `via` keymap with the same layout, Fn layer, and lighting.
+## Known Limitations
 
-|                                              | `default`                                                      | `via`                                                                                                          |
-| -------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Keymap changes                               | Edit source, build, and flash again                            | Live, in [VIA](https://usevia.app): 3 layers, macros                                                           |
-| Kept at power-off, CH555 keyboards           | The keyboard's own settings (in data flash)                    | The keyboard's own settings (in data flash), as well as QMK's settings, the keymap, and macros (in code flash) |
-| Kept at power-off, SH68F90A keyboards        | The keyboard's own settings and QMK's settings (in code flash) | The keyboard's own settings, QMK's settings, the keymap, and macros (in code flash)                            |
-| Code flash written by the firmware, CH555    | The boot marker page, to enter the bootloader                  | The boot marker page, to enter the bootloader, as well as the store at 0xDF40–0xEFBF                           |
-| Code flash written by the firmware, SH68F90A | The store (its address is in the keyboard's readme)            | The store (its address is in the keyboard's readme)                                                            |
-
-To use VIA:
-
-1. Build and flash the `via` image (`redragon_${KB}_via.bin` or `redragon_${KB}_via.hex`).
-2. Open [usevia.app](https://usevia.app) in Chrome or Chromium (which support WebHID), and in Settings turn on "Show Design tab".
-3. In the Design tab, load the keyboard's VIA definition: `keyboards/redragon/$KB/keymaps/via/redragon_${KB}_via.json`.
-4. In the Configure tab, authorize the keyboard (`$QMK_ID`).
-
-Notes about the code flash store:
-
-- QMK's EEPROM is about 2 KB. It holds QMK's settings, the three layers, the encoders (e.g. the K580's roller mode), and the macros (the space available for macros depends on the keyboard). Layers 0 and 1 start as the default keymap; layer 2 starts as transparent keys.
-- Changes are saved 2 s after the last edit. When writing changes, old settings are erased only after the entire update has been written. In the event of a power loss during save, the last working copy of settings remains available.
-- The build script has a check that ensures app code does not overlap with the store.
-- Every QMK flash erases the entire application region in code flash, including the store. Save your layout in VIA and load it again after the flash.
-- CH555 keyboards keep their own settings (e.g. lighting) in data flash, which flashing does not erase. SH68F90A keyboards do not have a separate data flash region; their own settings are in the code flash store, which flashing erases. The keyboard's readme describes how to copy the store from a backup into a new image.
-
-### Clearing saved settings
-
-Fn+Ctrl+Backspace clears all stored settings and then restarts the keyboard. In VIA builds, key `EE_CLR` can be mapped to do the same, but Ctrl must additionally be held to avoid accidental resets.
-
-## Known limitations
-
-- **`default` keymap of the CH555 keyboards:** QMK's settings (eeconfig) are kept in RAM only, using the transient EEPROM driver. Those settings are lost when the keyboard power cycles. The keyboard's own settings (e.g. lighting) use the data flash store and are retained.
-- **Some features are turned off to save space:** See each keyboard's `config.h` and `rules.mk` to identify features that are disabled. Some are small enough to enable, but they would still require QMK core source edits to be compatible with SDCC.
-- **VIA lists keycodes for unsupported features:** Disabled features, and others such as mouse keys, may still be assignable in VIA. Most won't do anything when pressed. A few do: `LT(layer, key)` and `MT(mod, key)` send only their key, `OSM(mod)` acts as a plain modifier key, and `TT(layer)` acts as `TG(layer)`.
-- **No `rgb_matrix`:** QMK's `rgb_matrix` does not compile with SDCC. The keyboards have their own lighting code and VIA offers no lighting controls for them.
-- **Scripts run on Linux and Windows only:** The backup and flash scripts (`util/evision_dump.py`, `util/evision_flash.py`, `util/sinowealth_flash.py`) do not support macOS. The scripts for the WCH bootloader (`util/wch_isp.py`, `util/evision_wch_switch.py`) run on Linux only.
+- **Disabled QMK features:** Several QMK features are disabled in `config.h` and `rules.mk` to fit 8051 flash and RAM constraints (for example, tap-hold and one-shot keys are disabled in the standard CH555 builds, though enabled in `via_isp` and on the SH68F90A). Enabling additional features may also require `#ifdef __SDCC` adaptations in QMK core files.
+- **Unsupported keycodes shown in VIA:** VIA displays keycodes for features that are compiled out of these builds (such as mouse keys, or tap-hold/one-shot keys on standard CH555 builds). Assigning them in VIA has no effect, except that when tap/one-shot support is disabled, `LT(layer, key)` and `MT(mod, key)` send only their basic keycode, `OSM(mod)` acts as a normal modifier, and `TT(layer)` acts as `TG(layer)`.
+- **No QMK `rgb_matrix`:** QMK's `rgb_matrix` subsystem does not compile under SDCC. Keyboards use dedicated 8051 lighting drivers instead.
+- **OS support for scripts:** `evision_dump.py`, `evision_flash.py`, and `sinowealth_flash.py` support Linux and Windows only. `wch_isp.py` and `evision_wch_switch.py` support Linux only.
 
 ## Development
 
-### Flash layout
+See the [MCS-51 Platform Development Guide](docs/platformdev_mcs51.md) for details on the SDCC compiler wrapper (`platforms/mcs51/sdcc_cc.py`), build options, SDCC language constraints and workarounds, memory layout, and porting to additional 8051 MCUs.
 
-#### CH555 keyboards
+### Building with a Local Toolchain
 
-| Range         | Contents                                                                                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0x0000–0x27FF | Evision bootloader (USB VID:PID `0c45:7687`). `util/evision_flash.py` never writes to this region.                                                                                   |
-| 0x27C0        | Boot marker `AA 55 33 CC`, in the last page of the bootloader's region. The bootloader starts the application only if the marker is present. It is written after a successful flash. |
-| 0x2800–0xEFBF | Application: stock firmware and QMK. The bootloader erases and writes this range on every flash. The `via` keymap (and the K580's `macro` keymap) reserve a store at 0xDF40–0xEFBF.  |
-| 0xF000–0xF3FF | Data flash. QMK stores the keyboard's own settings here (e.g. lighting). Flashing does not erase this region. Stock firmware does not use this region.                               |
-| 0xF400–       | WCH's bootloader (`4348:55e0`). `util/wch_isp.py` flashes through it, see [Flashing through the WCH bootloader](#flashing-through-the-wch-bootloader-ch555-keyboards).               |
+Instead of using Docker (`util/mcs51_build.py`), you can install the required toolchain on Linux: **SDCC 4.6.0** (exact version required), `clang`, `clang-query`, `llvm-nm`, `binutils`, and the QMK CLI.
 
-QMK images start with a check for Esc at 0x2803 and contain the interrupt table that the bootloader jumps to at 0x3000; both are added by `util/evision_oem_image.py`. The Esc check runs before QMK starts, so holding Esc (which is column P0.0 and row P4.0 on all CH555 keyboards) while plugging in the keyboard enters the bootloader even when a QMK app image fails.
-
-#### SH68F90A keyboards
-
-| Range         | Contents                                                                                                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0x0000–0xEFFA | Application (stock firmware or QMK). QMK's EEPROM store ends at 0xEDFF; its start depends on the keymap and is in each keyboard's readme.                                      |
-| 0xEFFB–0xEFFF | Start marker `02` and the image's reset vector, written by the bootloader. The bootloader starts the application only if the marker is present. Images leave this range empty. |
-| 0xF000–0xFFFF | Sinowealth ISP bootloader (USB VID:PID `0603:1020`). `util/sinowealth_flash.py` never writes to this region.                                                                   |
-
-QMK images for SH68F90A keyboards are linked at 0x0000. Every flash, the bootloader erases 0x0000–0xEFFF and writes the image. It keeps a jump to itself at 0x0000 and moves the image's reset vector to 0xEFFC–0xEFFD. The check for Esc is in each keyboard's `keyboard_pre_init_kb()`, so it runs after QMK's startup code but before USB starts. The 512-byte sector 0xEE00–0xEFFF holds the start marker, so QMK never erases it.
-
-### Build
-
-Whether building with Docker (as described in [Getting started](#getting-started)) or with the toolchain installed to your system, the firmware image is output in the format of the keyboard's bootloader:
-
-- CH555 keyboards: `<keyboard>_<keymap>.bin`, the application image based at 0x2800. The `default` keymap of `redragon/k580`, for example, outputs `redragon_k580_default.bin`.
-- SH68F90A keyboards: `<keyboard>_<keymap>.hex`, an Intel HEX file linked at 0x0000. The `default` keymap of `redragon/k668`, for example, outputs `redragon_k668_default.hex`.
-
-The USB serial number is the microcontroller chip ID unless you set one at build time. A custom serial may contain letters, digits, and `. _ : -`, and is at most 126 characters.
-
-#### Build with the QMK toolchain
-
-The toolchain is SDCC 4.6.0, clang with clang-query and llvm-nm, binutils, and the QMK CLI. SDCC 4.6.0 is required. The build stops at constructs that SDCC 4.6.0 compiles incorrectly. The [platform documentation](docs/platformdev_mcs51.md#writing-code-for-sdcc) lists them, along with the corresponding SDCC tickets.
-
-```
-# System packages
+```sh
+# Install system packages (Debian/Ubuntu)
 sudo apt install binutils bzip2 clang clang-tools curl libstdc++6 llvm make python3 python3-venv python-is-python3 wget
 
-# QMK CLI installs to ~/.local/bin
+# Install QMK CLI to ~/.local/bin
 curl -fsSL https://install.qmk.fm | sh
 
-# Install SDCC to ~/.local/sdcc-4.6.0
+# Install SDCC 4.6.0 to ~/.local/sdcc-4.6.0
 wget -O /tmp/sdcc-4.6.0.tar.bz2 https://sourceforge.net/projects/sdcc/files/sdcc-linux-amd64/4.6.0/sdcc-4.6.0-amd64-unknown-linux2.5.tar.bz2/download
 tar -xjf /tmp/sdcc-4.6.0.tar.bz2 -C ~/.local
 echo 'export PATH="$HOME/.local/sdcc-4.6.0/bin:$HOME/.local/bin:$PATH"' >> ~/.bashrc
 ```
 
-Then, in a new shell, from the project directory:
+In a new shell from the repository root, build with `qmk compile`:
 
-```
-# Option 1: Use chip ID for serial number
+```sh
+# Use the MCU chip ID for the USB serial number
 qmk compile -kb redragon/k580 -km default
 
-# Option 2: Provide serial number (from sticker on keyboard)
+# Or specify a custom USB serial number (letters, digits, and . _ : -, up to 126 chars)
 qmk compile -kb redragon/k580 -km default -e SERIAL_NUMBER=RDK580RGB00000000000
 ```
 
-### Platform documentation
+### Flash Layout and Bootloader Safety
 
-[docs/platformdev_mcs51.md](docs/platformdev_mcs51.md) describes the MCS-51 platform for developers: the compiler driver and its build options, the limits of SDCC that affect keyboard and keymap code, the SDCC bugs that have workarounds in this tree, the source layout, and what a port to another 8051 MCU involves.
+#### CH555 Keyboards
 
-### Adding a Redragon keyboard
+| Address Range   | Contents                                                                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0x0000–0x27FF` | Evision OEM bootloader (USB `0c45:7687`). Never written by `util/evision_flash.py`.                                                                                   |
+| `0x27C0–0x27FF` | Boot marker page (`AA 55 33 CC` at `0x27C0`). Written by the bootloader after a valid flash; erased to enter the bootloader.                                          |
+| `0x2800–0xEFBF` | Application region (stock firmware or QMK). `via` and `macro` keymaps reserve `0xDF40–0xEFBF` for the code flash EEPROM store.                                        |
+| `0xF000–0xF3FF` | 1 KB data flash. Used by QMK for persistent lighting and board settings; untouched by flashing and unused by stock firmware.                                          |
+| `0xF400–0xFFFF` | WCH factory ISP bootloader (USB `4348:55e0`). See [WCH ISP Bootloader](docs/wch_isp_bootloader.md).                                                                   |
 
-- CH555 keyboards: the `rules.mk` of a keyboard with the CH555's LED controller can include [keyboards/redragon/common-ch555/redragon_ch555.mk](keyboards/redragon/common-ch555/redragon_ch555.mk) at the top. The K552 is the smaller example to start from.
-- SH68F90A keyboards: the [K668](keyboards/redragon/k668/) is the example to start from. Its LED driver also scans the key matrix, so a keyboard with different wiring would need its own scanner and LED driver.
+- **Bootloader recovery and Esc check:** `util/evision_oem_image.py` places a startup check at `0x2803` (before QMK initialization) and the forwarded interrupt vector table at `0x3000`. Holding **Esc** (`P0.0` / `P4.0` on all supported CH555 boards) while plugging in the keyboard erases the boot marker page and resets into the Evision bootloader even if QMK crashes later in startup.
+- **No hardware write protection for the Evision bootloader:** On the CH555, a single `bCODE_WE` bit unlocks writes to all of code flash (`0x0000–0xEFFF`). Take care when modifying flash-writing code: corrupting `0x0000–0x27FF` breaks the Evision bootloader. The hardware recovery option (untested on these keyboards) requires holding pin `P1.5` low while plugging in the keyboard to enter the WCH ISP bootloader at `0xF400`.
 
-### History and credits
+#### SH68F90A Keyboards
 
-The original series of commits and their authors is at [mdmower/vial-qmk-8051](https://github.com/mdmower/vial-qmk-8051) in branch `k580-ch55x`. Rebasing on newer QMK required enough rework that a smaller series of squashed and edited commits was prepared; the commits in this repository have `Co-authored-by` lines when they include changes that originated from other authors.
+| Address Range   | Contents                                                                                                                                           |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0x0000–0xEFFA` | Application region (stock firmware or QMK). The code flash EEPROM store ends at `0xEDFF` (`0xEA00–0xEDFF` in `default`, `0xDE00–0xEDFF` in `via`). |
+| `0xEFFB–0xEFFF` | Bootloader start marker (`02` at `0xEFFB`) and relocated application reset vector (`0xEFFC–0xEFFD`).                                               |
+| `0xF000–0xFFFF` | Sinowealth ISP bootloader (USB `0603:1020`). Never written by `util/sinowealth_flash.py`.                                                          |
 
-- **vuhuycan**, [vuhuycan/qmk-8051](https://github.com/vuhuycan/qmk-8051): the port of vial-qmk to the 8051 and SDCC, including the MCS-51 platform code and the CH555 USB stack.
-- **TechnoClasher**, [RakeRaven/qmk-8051](https://github.com/RakeRaven/qmk-8051): the Redragon K580 keyboard definition, changes to the CH555 platform, and fixes to the CH555 USB stack, NKRO, and the lock LEDs.
-- **Glitch752**, [Glitch752/qmk-8051-vs11k28a](https://github.com/Glitch752/qmk-8051-vs11k28a): reverse engineering of the Evision OEM bootloader's flash protocol.
-- **karstx**, [karstx/sinowisp](https://github.com/karstx/sinowisp) (MIT): the Sinowealth ISP bootloader's protocol, which `util/sinowealth_flash.py` implements.
-- **gashtaan**, [gashtaan/sinowealth-8051-dumper](https://github.com/gashtaan/sinowealth-8051-dumper): analysis of the Sinowealth ISP bootloaders, including the command that lets the bootloader start the firmware and read it back.
+- **Bootloader entry and recovery:** The Sinowealth ISP bootloader keeps a jump to itself at `0x0000` and only boots the application if `0xEFFB` holds `0x02`. It does not check any key press on its own; entering the bootloader from running firmware requires either the USB HID feature report sent by `sinowealth_flash.py` or QMK's Esc check in `keyboard_pre_init_kb()`. While `sinowealth_flash.py` refuses to flash an image that lacks the ISP jump sequence, flashing a broken image that crashes before `keyboard_pre_init_kb()` requires an ICP hardware programmer on the MCU's debug pins to recover.
+
+### Adding a Redragon Keyboard
+
+- **CH555 keyboards:** Include [keyboards/redragon/common-ch555/redragon_ch555.mk](keyboards/redragon/common-ch555/redragon_ch555.mk) at the top of the keyboard's `rules.mk`. See [keyboards/redragon/k552/](keyboards/redragon/k552/) for a minimal example.
+- **SH68F90A keyboards:** Include [keyboards/redragon/common-sh68f90/redragon_sh68f90.mk](keyboards/redragon/common-sh68f90/redragon_sh68f90.mk) at the top of `rules.mk`. See [keyboards/redragon/k668/](keyboards/redragon/k668/) as a reference.
+
+### History and Credits
+
+The original commit history and author attributions are preserved in [mdmower/vial-qmk-8051](https://github.com/mdmower/vial-qmk-8051) (`k580-ch55x` branch). Rebasing onto current QMK `develop` required substantial rework into a cleaner commit series, with `Co-authored-by` trailers crediting the original authors:
+
+- **vuhuycan** ([vuhuycan/qmk-8051](https://github.com/vuhuycan/qmk-8051)): Initial port of `vial-qmk` to the 8051 and SDCC, including the MCS-51 platform layer and CH555 USB stack.
+- **TechnoClasher** ([RakeRaven/qmk-8051](https://github.com/RakeRaven/qmk-8051)): Redragon K580 keyboard definition, CH555 platform updates, and fixes for USB, NKRO, and lock indicator LEDs.
+- **Glitch752** ([Glitch752/qmk-8051-vs11k28a](https://github.com/Glitch752/qmk-8051-vs11k28a)): Reverse engineering of the Evision OEM bootloader flashing protocol.
+- **karstx** ([karstx/sinowisp](https://github.com/karstx/sinowisp), MIT): Documentation and implementation of the Sinowealth ISP bootloader protocol used as the basis for `util/sinowealth_flash.py`.
+- **gashtaan** ([gashtaan/sinowealth-8051-dumper](https://github.com/gashtaan/sinowealth-8051-dumper)): Analysis of Sinowealth 8051 ISP bootloaders, including firmware enable/readback commands.
