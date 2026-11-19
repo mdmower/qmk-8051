@@ -36,3 +36,7 @@
 
 /* MCU power-down in USB suspend; the keys wake it if the host enabled remote wake-up (k686.c) */
 #define SH68F90_SUSPEND_SLEEP
+
+/* The NKRO report has a 14-byte key bitmap (usages 0x00-0x6F) so that it fits a 16-byte packet of the shared
+ * endpoint. The keymap has no keycode above 0x6F. */
+#define NKRO_REPORT_BITS 14

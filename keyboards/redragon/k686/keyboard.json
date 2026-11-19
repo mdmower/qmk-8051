@@ -19,7 +19,12 @@
         "encoder_map": true,
         "extrakey": true,
         "mousekey": false,
-        "nkro": false
+        "nkro": true
+    },
+    "host": {
+        "default": {
+            "nkro": true
+        }
     },
     "matrix_pins": {
         "custom_lite": true,
