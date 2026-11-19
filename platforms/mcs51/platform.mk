@@ -73,12 +73,12 @@ MCS51_ISR_HEADERS += $(PLATFORM_COMMON_DIR)/_timer.h
 $(INTERMEDIATE_OUTPUT)/quantum/main.o: FILE_SPECIFIC_CFLAGS += $(foreach h,$(MCS51_ISR_HEADERS),-include $(h))
 
 # SDCC keeps values that do not fit in registers in spill locations in direct RAM (0x08-0x7F), which they share
-# with bit variables and the stack, so the spill locations of the VIA code may not fit. In VIA builds these files
-# are compiled without global CSE, induction, invariant and loop-reversal optimization, which removes most of
-# their spill locations.
+# with bit variables and the stack. The below files are compiled without global CSE, induction, invariant and
+# loop-reversal optimization, which removes most of their spill locations.
+MCS51_FEWER_SPILLS_SRC += quantum/debounce/sym_defer_g.c quantum/send_string/send_string.c
 ifeq ($(strip $(VIA_ENABLE)), yes)
-    MCS51_FEWER_SPILLS_SRC += quantum/via.c quantum/dynamic_keymap.c quantum/action_layer.c
-    MCS51_FEWER_SPILLS_SRC += quantum/send_string/send_string.c quantum/keyboard.c quantum/quantum.c
+    MCS51_FEWER_SPILLS_SRC += quantum/via.c quantum/dynamic_keymap.c quantum/action_layer.c quantum/action_tapping.c
+    MCS51_FEWER_SPILLS_SRC += quantum/keyboard.c protocol/host.c eeprom_driver.c nvm_eeconfig.c
     MCS51_FEWER_SPILLS_SRC += quantum/nvm/eeprom/nvm_via.c quantum/nvm/eeprom/nvm_dynamic_keymap.c
 endif
 $(foreach f,$(MCS51_FEWER_SPILLS_SRC),$(eval $(INTERMEDIATE_OUTPUT)/$(f:.c=.o): FILE_SPECIFIC_CFLAGS += --nogcse --noinduction --noinvariant --noloopreverse))

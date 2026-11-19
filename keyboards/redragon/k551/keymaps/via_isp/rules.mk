@@ -7,5 +7,3 @@ BOOTLOADER = wch-isp
 GRAVE_ESC_ENABLE = yes
 MAGIC_ENABLE = yes
 SPACE_CADET_ENABLE = yes
-# Tap keys: their spill locations do not fit in direct RAM otherwise
-MCS51_FEWER_SPILLS_SRC += quantum/action_tapping.c
