@@ -4,6 +4,9 @@
     "maintainer": "mdmower",
     "bootloader": "sinowealth-isp",
     "diode_direction": "COL2ROW",
+    "dip_switch": {
+        "pins": ["PORT0_4"]
+    },
     "encoder": {
         "rotary": [
             {"pin_a": "PORT0_3", "pin_b": "PORT4_1", "resolution": 4}
@@ -11,6 +14,7 @@
     },
     "features": {
         "bootmagic": false,
+        "dip_switch": true,
         "encoder": true,
         "encoder_map": true,
         "extrakey": true,

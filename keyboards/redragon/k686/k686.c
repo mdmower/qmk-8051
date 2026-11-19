@@ -68,6 +68,9 @@ void keyboard_post_init_kb(void) {
     keyboard_post_init_user();
 }
 
+/* Consumer page usage of K686_VCMD */
+#define VOICE_COMMAND 0x0CF
+
 /* The volume and Mute codes of the knob keycodes are released at each key release in either mode, so that a mode
  * switch while a key is held does not leave a code pressed on the host. */
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
@@ -102,6 +105,26 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
             register_code(KC_MUTE);
         }
         return false;
+    case K686_VCMD:
+        host_consumer_send(record->event.pressed ? VOICE_COMMAND : 0);
+        return false;
+    }
+    return true;
+}
+
+/* The MAC/WIN switch (DIP switch 0) connects P0.4 to GND at MAC. The default layer is 2 at MAC, where layers 2 and 3
+ * hold the stock firmware's MAC tables, and 0 at WIN. Win Lock is turned off at MAC, as in the stock firmware, whose
+ * MAC Fn table has no Win Lock key. The change is saved, as it is for GU_TOGG. */
+bool dip_switch_update_kb(uint8_t index, bool active) {
+    if (!dip_switch_update_user(index, active)) {
+        return false;
+    }
+    if (index == 0) {
+        default_layer_set((layer_state_t)1 << (active ? 2 : 0));
+        if (active && keymap_config.no_gui) {
+            keymap_config.no_gui = false;
+            eeconfig_update_keymap(&keymap_config);
+        }
     }
     return true;
 }
