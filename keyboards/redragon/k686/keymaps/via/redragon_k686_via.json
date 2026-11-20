@@ -1,0 +1,308 @@
+{
+  "name": "Redragon K686 Eisa Pro (QMK)",
+  "vendorId": "0x5244",
+  "productId": "0x0686",
+  "matrix": {
+    "rows": 19,
+    "cols": 6
+  },
+  "customKeycodes": [
+    {
+      "name": "Key LED mode",
+      "title": "Next key LED effect (Shift: previous)",
+      "shortName": "KMod"
+    },
+    {
+      "name": "Key LED hue",
+      "title": "Key LED hue up (Shift: down)",
+      "shortName": "KHue"
+    },
+    {
+      "name": "Key LED saturation",
+      "title": "Key LED saturation up (Shift: down)",
+      "shortName": "KSat"
+    },
+    {
+      "name": "Key LED brightness",
+      "title": "Key LED brightness up (Shift: down)",
+      "shortName": "KVal"
+    },
+    {
+      "name": "Key LED speed",
+      "title": "Key LED effect speed up (Shift: down)",
+      "shortName": "KSpd"
+    },
+    {
+      "name": "Key LEDs on/off",
+      "title": "Key LEDs on/off",
+      "shortName": "KTog"
+    },
+    {
+      "name": "Side LED mode",
+      "title": "No function (the K686 does not have side lights)",
+      "shortName": "SMod"
+    },
+    {
+      "name": "Side LED hue",
+      "title": "No function (the K686 does not have side lights)",
+      "shortName": "SHue"
+    },
+    {
+      "name": "Side LED saturation",
+      "title": "No function (the K686 does not have side lights)",
+      "shortName": "SSat"
+    },
+    {
+      "name": "Side LED brightness",
+      "title": "No function (the K686 does not have side lights)",
+      "shortName": "SVal"
+    },
+    {
+      "name": "Side LED speed",
+      "title": "No function (the K686 does not have side lights)",
+      "shortName": "SSpd"
+    },
+    {
+      "name": "Side LEDs on/off",
+      "title": "No function (the K686 does not have side lights)",
+      "shortName": "STog"
+    },
+    {
+      "name": "Key LED brightness down",
+      "title": "Key LED brightness down (Shift: up)",
+      "shortName": "KVDn"
+    },
+    {
+      "name": "Key LED speed down",
+      "title": "Key LED effect speed down (Shift: up)",
+      "shortName": "KSDn"
+    },
+    {
+      "name": "Key LEDs on/off, Ctrl: clear",
+      "title": "Key LEDs on/off (with Ctrl: clear the settings and restart)",
+      "shortName": "KTgC"
+    },
+    {
+      "name": "Knob mode",
+      "title": "Knob mode: volume or key LED brightness",
+      "shortName": "KnMd"
+    },
+    {
+      "name": "Knob down",
+      "title": "Volume or key LED brightness down (knob mode)",
+      "shortName": "KnDn"
+    },
+    {
+      "name": "Knob up",
+      "title": "Volume or key LED brightness up (knob mode)",
+      "shortName": "KnUp"
+    },
+    {
+      "name": "Knob press",
+      "title": "Mute, or key LEDs on/off (knob mode)",
+      "shortName": "KnPr"
+    },
+    {
+      "name": "Voice Command",
+      "title": "Consumer usage Voice Command (0xCF)",
+      "shortName": "VCmd"
+    }
+  ],
+  "layouts": {
+    "keymap": [
+      [
+        "0,0",
+        {
+          "x": 0.25
+        },
+        "1,0",
+        "2,0",
+        "3,0",
+        "4,0",
+        {
+          "x": 0.25
+        },
+        "5,0",
+        "6,0",
+        "7,0",
+        "8,0",
+        {
+          "x": 0.25
+        },
+        "9,0",
+        "10,0",
+        "11,0",
+        "12,0",
+        {
+          "x": 0.25
+        },
+        "13,0",
+        {
+          "x": 0.5
+        },
+        "15,0",
+        "16,0",
+        "17,0",
+        "18,0\n\n\n\n\n\n\n\n\ne0"
+      ],
+      [
+        {
+          "y": 0.25
+        },
+        "0,1",
+        "1,1",
+        "2,1",
+        "3,1",
+        "4,1",
+        "5,1",
+        "6,1",
+        "7,1",
+        "8,1",
+        "9,1",
+        "10,1",
+        "11,1",
+        "12,1",
+        {
+          "w": 2
+        },
+        "13,1",
+        {
+          "x": 0.5
+        },
+        "15,1",
+        "16,1",
+        "17,1",
+        "18,1"
+      ],
+      [
+        {
+          "w": 1.5
+        },
+        "0,2",
+        "1,2",
+        "2,2",
+        "3,2",
+        "4,2",
+        "5,2",
+        "6,2",
+        "7,2",
+        "8,2",
+        "9,2",
+        "10,2",
+        "11,2",
+        "12,2",
+        {
+          "w": 1.5
+        },
+        "13,2",
+        {
+          "x": 0.5
+        },
+        "15,2",
+        "16,2",
+        "17,2",
+        {
+          "h": 2
+        },
+        "18,2"
+      ],
+      [
+        {
+          "w": 1.75
+        },
+        "0,3",
+        "1,3",
+        "2,3",
+        "3,3",
+        "4,3",
+        "5,3",
+        "6,3",
+        "7,3",
+        "8,3",
+        "9,3",
+        "10,3",
+        "11,3",
+        {
+          "w": 2.25
+        },
+        "13,3",
+        {
+          "x": 0.5
+        },
+        "15,3",
+        "16,3",
+        "17,3"
+      ],
+      [
+        {
+          "w": 2.25
+        },
+        "0,4",
+        "1,4",
+        "2,4",
+        "3,4",
+        "4,4",
+        "5,4",
+        "6,4",
+        "7,4",
+        "8,4",
+        "9,4",
+        "10,4",
+        {
+          "w": 1.75
+        },
+        "13,4",
+        {
+          "x": 0.25,
+          "y": 0.25
+        },
+        "14,4",
+        {
+          "x": 0.25,
+          "y": -0.25
+        },
+        "15,4",
+        "16,4",
+        "17,4",
+        {
+          "h": 2
+        },
+        "18,4"
+      ],
+      [
+        {
+          "w": 1.25
+        },
+        "0,5",
+        {
+          "w": 1.25
+        },
+        "1,5",
+        {
+          "w": 1.25
+        },
+        "2,5",
+        {
+          "w": 6.25
+        },
+        "5,5",
+        "8,5",
+        "9,5",
+        "10,5",
+        {
+          "x": 0.25,
+          "y": 0.25
+        },
+        "13,5",
+        "14,5",
+        "15,5",
+        {
+          "x": 0.25,
+          "y": -0.25
+        },
+        "16,5",
+        "17,5"
+      ]
+    ]
+  }
+}
