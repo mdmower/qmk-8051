@@ -2,15 +2,18 @@
 
 #include "k686.h"
 #include "led_pwm.h"
+#include "radio.h"
+#include "usb_device.h"
 
 /* The switch pins P0.6 and P0.7 connect to GND at 2.4G and BT, and P7.5-P7.7 keep the levels of the stock firmware
  * (P7.7 is the charge status): the LED driver drives none of them. */
 #define NOT_RESERVED(p, b) &&!(((p) == 0 && (b) >= 6) || ((p) == 7 && (b) >= 5))
 _Static_assert(LED_PWM_ROWS == 6 && (1 LED_PWM_COLUMN_PINS(NOT_RESERVED)), "LED_PWM_ROWS: 6; LED_PWM_COLUMN_PINS: not P0.6, P0.7 or P7.5-P7.7");
 
-/* Saved with the lighting settings: [0] knob mode, 1 = key LED brightness, 0 = volume */
+/* Saved with the lighting settings: [0] knob mode, 1 = key LED brightness, 0 = volume; [1] BT channel, 1-3 */
 __xdata uint8_t redragon_kb_settings[REDRAGON_KB_SETTINGS];
 #define knob_light redragon_kb_settings[0]
+#define bt_channel redragon_kb_settings[1]
 
 /*
  * Every pin at the direction, pull-up and level of the stock firmware in wired mode. The key matrix rows (also the
@@ -18,9 +21,8 @@ __xdata uint8_t redragon_kb_settings[REDRAGON_KB_SETTINGS];
  * 3-position switch (P0.6, P0.7) are inputs with pull-ups: a switch position connects its pin to GND. The LED
  * channels on P1-P3 are outputs, low. P4.4 (high with USB power) and P4.7 (from the radio) are inputs without
  * pull-ups, P7.7 (low while the charger charges) is an input with pull-up, and P7.5 and P7.6 are outputs, low.
- * The radio's UART lines are at the levels they have in a stock wired session after its start-up frames, and no
- * frame is sent: TXD (P5.5) is an output, high, RXD (P5.6) and P0.2 are inputs without pull-ups. P0.0 and P0.1 are
- * the USB pins. The levels are written before the directions.
+ * The radio's lines (radio.c): TXD (P5.5) is an output, high, until the EUART sends its first byte, and RXD (P5.6)
+ * and P0.2 are inputs without pull-ups. P0.0 and P0.1 are the USB pins. The levels are written before the directions.
  */
 static void port_init(void) {
     P0    = 0x24;
@@ -65,16 +67,88 @@ void keyboard_pre_init_kb(void) {
 
 void keyboard_post_init_kb(void) {
     redragon_init();
+    if (bt_channel < 1 || bt_channel > 3) {
+        bt_channel = 1;
+    }
+    radio_init();
     keyboard_post_init_user();
 }
 
 /* Consumer page usage of K686_VCMD */
 #define VOICE_COMMAND 0x0CF
 
+/* The protocol's host driver: k686.c sets it again at OFF, and a keymap can type through it at 2.4G and BT. */
+host_driver_t *k686_usb_driver;
+
+/* The USB device is off at 2.4G and BT, as in the stock firmware. A keymap can keep it on. */
+__attribute__((weak)) bool k686_usb_at_radio(void) {
+    return false;
+}
+
+static uint8_t k686_mode = RADIO_OFF;
+static bool    usb_stopped;
+
+/* A link key held in its mode (1-3 for Fn+1-Fn+3 at BT, LINK_KEY_24G for Fn+4 at 2.4G, 0 none), the time of its
+ * press, and whether the hold has started pairing */
+#define PAIR_HOLD_MS 3000
+#define LINK_KEY_24G 4
+static uint8_t  link_key;
+static uint16_t link_key_time;
+static bool     link_key_paired;
+
+/* The keys are released through the driver of the mode that ends. At OFF the radio receives its OFF frames after those
+ * releases (radio.c). */
+static void set_mode(uint8_t mode) {
+    if (mode == k686_mode) {
+        return;
+    }
+    clear_keyboard();
+    link_key = 0;
+    if (mode != RADIO_OFF) {
+        if (!usb_stopped && !k686_usb_at_radio()) {
+            usb_device_stop();
+            usb_stopped = true;
+        }
+        host_set_driver(&radio_driver);
+        radio_connect(mode == RADIO_BT ? bt_channel : 0, false);
+    } else {
+        radio_disconnect();
+        host_set_driver(k686_usb_driver);
+        if (usb_stopped) {
+            usb_device_init();
+            usb_stopped = false;
+        }
+    }
+    k686_mode = mode;
+}
+
+/* Channel 0 is 2.4G, and 1-3 are BT1-BT3; the BT channel is saved. */
+static void select_channel(uint8_t ch, bool pair) {
+    if (ch && bt_channel != ch) {
+        bt_channel = ch;
+        redragon_save_settings();
+    }
+    radio_connect(ch, pair);
+}
+
+/* QK_CLEAR_EEPROM or RD_KTOGC pressed with Ctrl held: the settings are cleared at the release (redragon_sh68f90.c) */
+static bool reset_armed;
+
 /* The volume and Mute codes of the knob keycodes are released at each key release in either mode, so that a mode
  * switch while a key is held does not leave a code pressed on the host. */
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
-    if (!process_record_user(keycode, record) || !redragon_process_record(keycode, record)) {
+    if (!process_record_user(keycode, record)) {
+        return false;
+    }
+    /* The radio's bonds are reset with the settings, before the restart */
+    if (keycode == QK_CLEAR_EEPROM || keycode == RD_KTOGC) {
+        if (record->event.pressed) {
+            reset_armed = (get_mods() & MOD_MASK_CTRL) != 0;
+        } else if (reset_armed) {
+            radio_reset_bonds();
+        }
+    }
+    if (!redragon_process_record(keycode, record)) {
         return false;
     }
     switch (keycode) {
@@ -108,6 +182,26 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     case K686_VCMD:
         host_consumer_send(record->event.pressed ? VOICE_COMMAND : 0);
         return false;
+    case K686_BT1:
+    case K686_BT2:
+    case K686_BT3:
+    case K686_24G: {
+        uint8_t key = keycode - K686_BT1 + 1;
+
+        if (record->event.pressed) {
+            if (k686_mode == (key == LINK_KEY_24G ? RADIO_24G : RADIO_BT)) {
+                link_key        = key;
+                link_key_time   = timer_read();
+                link_key_paired = false;
+            }
+        } else if (link_key == key) {
+            if (!link_key_paired) {
+                select_channel(key == LINK_KEY_24G ? 0 : key, false);
+            }
+            link_key = 0;
+        }
+        return false;
+    }
     }
     return true;
 }
@@ -129,8 +223,8 @@ bool dip_switch_update_kb(uint8_t index, bool active) {
     return true;
 }
 
-/* While the MCU is powered down in USB suspend, the LEDs and the key scan are off and P7.5 is high, as in the stock
- * firmware's wired suspend; the keys wake the MCU (led_pwm.h). */
+/* While the MCU sleeps in USB suspend, the LEDs and the key scan are off and P7.5 is high, as in the stock firmware's
+ * wired suspend; the keys wake the MCU (led_pwm.h). */
 void sh68f90_sleep_enter_kb(bool key_wake) {
     led_pwm_sleep(key_wake);
     gpio_write_pin_high(PORT7_5);
@@ -172,18 +266,106 @@ bool led_update_kb(led_t led_state) {
 
 enum { BATTERY_OFF, BATTERY_RED, BATTERY_GREEN };
 
+/* The 3-position switch: P0.7 low at 2.4G, P0.6 low at BT, both high at OFF. A position counts after 10 polls in a
+ * row, as in the stock firmware, except the position at start-up, which counts at once. */
+#define SWITCH_POLLS 10
+
+static uint8_t switch_position(void) {
+    return !gpio_read_pin(PORT0_7) ? RADIO_24G : !gpio_read_pin(PORT0_6) ? RADIO_BT : RADIO_OFF;
+}
+
+/* The M LED (matrix row 11, column 5) at 2.4G and BT: white at 2.4G, and blue, red, or green for BT1-BT3, blinking
+ * with half-periods of 80 ms (8 polls) at link state 1 and 250 ms at link state 2, and steady at link state 3, as in
+ * the stock firmware. It is off at OFF and at link state 0. Its colors by channel, as bits: 1 red, 2 green, 4 blue. */
+#define MODE_LED_SLOT (11 * LED_FX_ROWS + 5)
+static __code const uint8_t mode_led_colors[] = {7, 4, 1, 2};
+
 static uint16_t power_poll_time;
 static uint8_t  power_count;
 static bool     usb_power = false;
 static uint8_t  charge_count;
 static bool     charging    = false;
 static uint8_t  battery_led = BATTERY_OFF;
+static uint8_t  switch_next = RADIO_OFF;
+static uint8_t  switch_count;
+static uint8_t  mode_led;
+static uint8_t  mode_led_count;
+static bool     mode_led_blink;
+
+static void mode_led_task(void) {
+    uint8_t half = radio_link == 1 ? 8 : radio_link == 2 ? 25 : 0;
+    uint8_t color;
+
+    if (k686_mode == RADIO_OFF || radio_link == 0 || radio_link > 3) {
+        color = 0;
+    } else {
+        color = mode_led_colors[k686_mode == RADIO_BT ? bt_channel : 0];
+        if (half) {
+            if (++mode_led_count >= half) {
+                mode_led_count = 0;
+                mode_led_blink = !mode_led_blink;
+            }
+            if (!mode_led_blink) {
+                color = 0;
+            }
+        }
+    }
+    if (color != mode_led) {
+        mode_led = color;
+        led_fx_set_color(MODE_LED_SLOT, color & 1 ? INDICATOR_VAL : 0, color & 2 ? INDICATOR_VAL : 0, color & 4 ? INDICATOR_VAL : 0);
+    }
+}
+
+/* In USB suspend at OFF (usb_sleep()): the switch position counts as in housekeeping_task_kb(), and a new position that
+ * has counted ends the sleep, so that housekeeping_task_kb() selects its mode at once. A key press that woke the MCU
+ * ends it too. */
+bool sh68f90_sleep_poll_kb(void) {
+    uint8_t pos;
+
+    if (LED_PWM_KEY_WOKE()) {
+        return true;
+    }
+    pos = switch_position();
+    if (pos != switch_next) {
+        switch_next  = pos;
+        switch_count = 0;
+    } else if (switch_count < SWITCH_POLLS && ++switch_count == SWITCH_POLLS) {
+        return pos != k686_mode;
+    }
+    return false;
+}
 
 void housekeeping_task_kb(void) {
+    if (!k686_usb_driver) {
+        k686_usb_driver = host_get_driver();
+        /* The position at start-up counts at once. Without a host, the USB controller reports a suspend a few
+         * milliseconds after the start-up, and the MCU would sleep USB_SLEEP_HOLD_MS later (SH68F90_SUSPEND_SLEEP) and
+         * select the mode only after SWITCH_POLLS polls in the sleep. set_mode() stops the USB device at 2.4G and BT. */
+        switch_next  = switch_position();
+        switch_count = SWITCH_POLLS;
+        set_mode(switch_next);
+    }
+    if (link_key && !link_key_paired && timer_elapsed(link_key_time) >= PAIR_HOLD_MS) {
+        select_channel(link_key == LINK_KEY_24G ? 0 : link_key, true);
+        link_key_paired = true;
+    }
+
     if (timer_elapsed(power_poll_time) >= POWER_POLL_MS) {
         bool    level = gpio_read_pin(PORT4_4);
         bool    low   = !gpio_read_pin(PORT7_7);
+        uint8_t pos   = switch_position();
         uint8_t color;
+
+        if (pos != switch_next) {
+            switch_next  = pos;
+            switch_count = 0;
+        } else if (switch_count < SWITCH_POLLS) {
+            switch_count++;
+        }
+        if (switch_count == SWITCH_POLLS) {
+            set_mode(switch_next);
+        }
+        mode_led_task();
 
         power_poll_time = timer_read();
         if (level == usb_power) {
@@ -207,6 +389,7 @@ void housekeeping_task_kb(void) {
         }
     }
     redragon_task();
+    radio_task();
 
     housekeeping_task_user();
 }

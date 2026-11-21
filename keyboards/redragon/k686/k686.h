@@ -10,6 +10,8 @@
  *   K686_KNPR             knob press: Mute, or the key LEDs on and off while the knob is in brightness mode
  *   K686_VCMD             F4 of the MAC base layer: the consumer usage Voice Command (0xCF), which QMK has no
  *                         keycode for
+ *   K686_BT1-K686_BT3     at BT: a press of less than 3 s selects BT channel 1-3, and a press of 3 s pairs it
+ *   K686_24G              at 2.4G: a press of less than 3 s connects, and a press of 3 s pairs a receiver
  */
 enum k686_keycodes {
     K686_KNMD = RD_KB_SAFE_RANGE,
@@ -17,4 +19,8 @@ enum k686_keycodes {
     K686_KNUP,
     K686_KNPR,
     K686_VCMD,
+    K686_BT1,
+    K686_BT2,
+    K686_BT3,
+    K686_24G,
 };

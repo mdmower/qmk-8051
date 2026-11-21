@@ -43,11 +43,14 @@ extern volatile __xdata uint8_t led_pwm_keys[LED_PWM_COLUMNS];
 void led_pwm_init(void);
 /* Turns the LEDs off and stops the scan; the channel pins are then GPIO, low, and all strobes high. */
 void led_pwm_stop(void);
-/* Before the MCU powers down in USB suspend: led_pwm_stop(), then every strobe low, so that a pressed key pulls its
- * input low; with key_wake, a falling edge on a key input wakes the MCU through INT4. */
+/* Before the MCU sleeps in USB suspend: led_pwm_stop(), then every strobe low, so that a pressed key pulls its input
+ * low; with key_wake, a falling edge on a key input wakes the MCU through INT4. */
 void led_pwm_sleep(bool key_wake);
 /* After the wake: INT4 off, then the scan starts again with the colors from before. */
 void led_pwm_wake(void);
+/* Between led_pwm_sleep() and led_pwm_wake(): a key press has woken the MCU. IENC is set only while the keys are a wake
+ * source, and led_pwm_key_wake_isr() turns INT4 off. */
+#define LED_PWM_KEY_WOKE() (IENC && !EX4)
 
 /* Declared here so that main.c, which includes this (MCS51_ISR_HEADERS in rules.mk), puts them in the interrupt
  * vector table. */

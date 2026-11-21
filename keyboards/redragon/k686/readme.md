@@ -2,13 +2,13 @@
 
 98-key ANSI mechanical keyboard with a knob, a MAC/WIN switch, and a battery for its 2.4 GHz and Bluetooth modes, using a Sinowealth SH68F90A microcontroller. Because other keyboards share the stock USB ID `258a:010c`, verify that the label on the back of your keyboard states **K686**.
 
-**Wireless is not implemented yet.** QMK only works over USB. Set the mode switch to **OFF** and connect the keyboard with a USB cable.
+**Wireless idle sleep and battery monitoring are not implemented yet.** In 2.4G and Bluetooth modes, the keyboard and its LEDs remain on until the battery drains, so set the mode switch to **OFF** when not in use.
 
 - **Keyboard Maintainer:** [mdmower](https://github.com/mdmower)
 - **Hardware Supported:** Redragon K686WB-RGB-PRO with Sinowealth SH68F90A MCU (stock `258a:010c`, QMK `5244:0686`)
-- **Status:** Tested on Linux and Windows 11 (wired mode)
+- **Status:** Tested on Linux (wired, 2.4G, and Bluetooth) and Windows 11 (wired)
 
-Before flashing for the first time, follow the [Prerequisites](../../../readme.md#prerequisites) and [Getting Started](../../../readme.md#getting-started) sections in the top-level README to install the Sinowealth ISP udev rule (on Linux) and back up your stock firmware. Keep the mode switch at **OFF** for the backup and for each flash so that 2.4G and BT are disabled. Then, build and flash QMK:
+Before flashing for the first time, follow the [Prerequisites](../../../readme.md#prerequisites) and [Getting Started](../../../readme.md#getting-started) sections in the top-level README to install the Sinowealth ISP udev rule (on Linux) and back up your stock firmware. Set the mode switch to **OFF** whenever backing up or flashing, as both stock firmware and QMK disable USB in 2.4G and Bluetooth modes. Then, build and flash QMK:
 
 ```sh
 # Build the default keymap (or pass `via` to build the VIA keymap)
@@ -29,16 +29,19 @@ With the mode switch at **OFF**, enter the Sinowealth ISP bootloader (`0603:1020
 ## Keymaps and Lighting
 
 - **Keymaps:** `default` and `via` ([redragon_k686_via.json](keymaps/via/redragon_k686_via.json), ~1050 bytes available for macros). The `via` keymap has the four layers of `default`. Layers 0 and 1 are the WIN base and Fn layers, and layers 2 and 3 are the MAC base and Fn layers.
-- **Free flash space:** 18.6 KB (`default`, store at `0xEA00–0xEDFF`), 6.2 KB (`via`, store at `0xDE00–0xEDFF`).
+- **Free flash space:** 14.2 KB (`default`, store at `0xEA00–0xEDFF`), 1.7 KB (`via`, store at `0xDE00–0xEDFF`).
 - **Base layer:** 98-key ANSI layout (`LAYOUT_1800_ansi`) and the knob at the top right.
+- **Mode switch:** **OFF** selects wired USB mode, **2.4G** connects to the USB receiver, and **BT** connects to the host on the selected Bluetooth channel (BT1–BT3, advertising as "K686 Eisa Pro BT5.0" for Bluetooth LE and "K686 Eisa Pro BT3.0" for classic Bluetooth). In **2.4G** and **BT** modes, the USB port is used only for charging.
 - **MAC/WIN switch:** At **WIN**, F1–F12 send F1–F12, and Fn+F1–F12 send the functions on the keycaps. At **MAC**, F1–F12 send the Mac functions, Fn+F1–F12 send F1–F12, and Left Win, Left Alt, Right Alt, and Right Ctrl send Option, Command, Right Command, and Right Option. At MAC the keyboard also turns Win Lock off.
 - **Mac functions (F1–F12 at MAC):** Screen brightness down (`F1`), screen brightness up (`F2`), Ctrl+Up (`F3`), Voice Command (`F4`, consumer usage `0xCF`), F11 (`F5`), Command+Space (`F6`), Previous (`F7`), Play/Pause (`F8`), Next (`F9`), Mute (`F10`), Volume Down (`F11`), Volume Up (`F12`).
 - **Fn layer:**
     - **Fn+F1–F12 (WIN):** Screen brightness down (`F1`), screen brightness up (`F2`), Alt+Tab (`F3`), Win+H (`F4`), Win+D (`F5`), Search (`F6`), Previous (`F7`), Play/Pause (`F8`), Next (`F9`), Mute (`F10`), Volume Down (`F11`), Volume Up (`F12`). Win+H and Win+D are sent also while Win Lock is on.
     - **Fn+P / [ / ] / ; / ':** Home, End, Scroll Lock, Print Screen, and Pause.
-    - **Fn+Esc** (bootloader), **Fn+Win** (Win Lock, WIN only), **Fn+Ctrl+Backspace** (clear saved settings), **Fn+knob press** (knob mode), and the key lighting controls below.
-    - **Fn+1–4** and **Fn+Del** send 1–4 and Delete. Their stock functions (Bluetooth channels, 2.4G, and the battery level) are not implemented.
-- **Indicators:** Num Lock and Caps Lock light white. With USB power, the battery LED is red while the battery charges and green otherwise. The mode LED stays off.
+    - **Fn+Esc** (bootloader), **Fn+Win** (Win Lock, WIN only), **Fn+Ctrl+Backspace** (clear saved settings and Bluetooth pairings), **Fn+knob press** (knob mode), and the key lighting controls below.
+    - **Fn+1–3 (BT mode):** Tap to select Bluetooth channel 1–3; hold for 3 seconds to start pairing on that channel.
+    - **Fn+4 (2.4G mode):** Tap to connect to the receiver; hold for 3 seconds to pair a receiver.
+    - **Fn+Del:** Sends Delete (the stock battery level display is not implemented).
+- **Indicators:** Num Lock and Caps Lock light white. With USB power, the battery LED is red while charging and green otherwise. The mode LED is off in **OFF** mode, white in **2.4G** mode, and blue, red, or green for BT1–BT3; it blinks rapidly while pairing, blinks slowly while connecting, and stays solid once connected.
 
 See [Using the Keyboard](../../../readme.md#using-the-keyboard) for VIA setup, backing up and restoring code flash settings (`--settings`), and the full list of key lighting modes.
 
@@ -66,7 +69,7 @@ See [Using the Keyboard](../../../readme.md#using-the-keyboard) for VIA setup, b
 
 In addition to the general [8051 platform limitations](../../../readme.md#known-limitations):
 
-- **Wireless modes:** 2.4G, Bluetooth, pairing, and the battery level display are not implemented. QMK does not read the mode switch.
+- **Battery and idle sleep:** The battery level display (**Fn+Del**), low-battery handling, and the 3-minute wireless idle sleep are not implemented.
 - **NKRO keycode range:** The K686's NKRO report has a 14-byte bitmap (`NKRO_REPORT_BITS = 14`) so that it fits the shared 16-byte USB endpoint, and the bitmap covers usages up to `F20`. Keycodes above `F20`, such as `F21–F24` and the international and language keys, are sent only while NKRO is off.
 - **No debug console:** `print` and the QMK console are unavailable (`NO_PRINT`).
 
@@ -76,4 +79,4 @@ In addition to the general [8051 platform limitations](../../../readme.md#known-
 - **Key matrix:** 19 rows × 6 columns. The PWM0 interrupt handler ([led_pwm.c](../common-sh68f90/led_pwm.c)) drives the rows `P6.0–P6.7, P5.0–P5.2, P5.7, P4.0, P4.2, P4.3, P4.5, P4.6, P7.4, P0.5` low one at a time and reads the columns `P7.0–P7.3, P5.3, P5.4`, which are inputs with pull-ups. Esc is at `(P6.0, P7.0)`, and the knob press is the key at `(P0.5, P7.0)`.
 - **LEDs:** An LED matrix with the key matrix rows as its columns and one PWM channel per color. LED rows 0 and 1 are on `P1.0–P1.5`, rows 2 and 3 on `P2.0–P2.5`, row 4 on `P3.3–P3.5`, and row 5 on `P3.0–P3.2`. Num Lock and Caps Lock are on the red and blue channels of the LED position at matrix row 14, column 0. The battery LED is at matrix row 11, column 4, and the mode LED at row 11, column 5.
 - **Knob and switches (inputs with pull-ups):** knob on `P0.3` and `P4.1`, MAC/WIN switch on `P0.4` (low at MAC), and mode switch on `P0.6` and `P0.7`.
-- **Power and radio:** `P4.4` is high with USB power, and `P7.7` is low while the battery charges. QMK does not send anything to the radio chip on the UART pins `P5.5` and `P5.6`.
+- **Power and radio:** `P4.4` is high with USB power, and `P7.7` is low while the battery charges. The radio chip communicates over UART on `P5.5` (TXD) and `P5.6` (RXD); the MCU drives `P0.2` low while sending a frame, and the radio drives `P4.7` low while sending a frame.

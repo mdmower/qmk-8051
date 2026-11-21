@@ -99,7 +99,8 @@ static __data uint8_t next_ofs;
  * Runs at the end of each PWM0 period. The four banks keep running; at each overflow they load the duty registers
  * into their counters (datasheet 8.2.1), so a duty write takes effect in the next phase. The handler drives the strobe
  * of the phase that has just started, before its pulses start at LED_PWM_PULSE_START; a later write would light the
- * previous column with the start of those pulses. No other handler delays it: PWM0 is at priority 2, USB at 1.
+ * previous column with the start of those pulses. PWM0 is at priority 2: USB, at 1, does not delay the strobe, and a
+ * handler at priority 3 delays it by its own run time.
  * Then it writes the duties of the next phase, reads the keys of this phase, and selects the block to copy next: the
  * LED_PWM_LIT check takes effect one phase later.
  * While FLASHCON.FAC is set, MOVC reads the information area instead of the program. The switch reads its jump table

@@ -24,18 +24,24 @@
 #define LED_FX_COLUMNS MATRIX_ROWS
 #define LED_FX_ROWS 6
 #define LED_FX_SKIP_ENABLE
-/* The lighting settings and the knob mode are saved in the keyboard's EEPROM data block: LED_FX_SAVE_SIZE bytes
- * (led_fx.h), then REDRAGON_KB_SETTINGS bytes (k686.c). */
-#define REDRAGON_KB_SETTINGS 1
-#define EECONFIG_KB_DATA_SIZE 7
+/* The LEDs are lit while USB is configured and not suspended, and while the 3-position switch is at 2.4G or BT (P0.7 or
+ * P0.6 low), where they are lit without USB. */
+#define LED_PWM_LIT ((usb_configured && !usb_suspended) || (P0 & 0xC0) != 0xC0)
+
+/* The lighting settings, the knob mode and the BT channel are saved in the keyboard's EEPROM data block:
+ * LED_FX_SAVE_SIZE bytes (led_fx.h), then REDRAGON_KB_SETTINGS bytes (k686.c). */
+#define REDRAGON_KB_SETTINGS 2
+#define EECONFIG_KB_DATA_SIZE 8
 
 /* Knob (encoder in keyboard.json): one step per detent, which is 4 transitions of P0.3 and P4.1. QMK counts a step
  * that P0.3 (pin_a) starts as clockwise, and the stock firmware sends Volume Up for it. 10 ms between the press and the
  * release of its keycode (encoder map). */
 #define ENCODER_MAP_KEY_DELAY 10
 
-/* MCU power-down in USB suspend; the keys wake it if the host enabled remote wake-up (k686.c) */
+/* In USB suspend the MCU idles at 128 kHz and wakes every 10 ms to read the 3-position switch, which cannot wake it
+ * from power-down at BT; the keys wake it if the host enabled remote wake-up (k686.c) */
 #define SH68F90_SUSPEND_SLEEP
+#define SH68F90_SUSPEND_POLL_MS 10
 
 /* The NKRO report has a 14-byte key bitmap (usages 0x00-0x6F) so that it fits a 16-byte packet of the shared
  * endpoint. The keymap has no keycode above 0x6F. */

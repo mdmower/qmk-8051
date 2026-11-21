@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "sh68f90a.h"
+#include "host_driver.h"
+
+/* Longest frame from the radio that is kept; the stock firmware keeps 23 bytes. */
+#define RADIO_RX_MAX 32
+
+/* The modes, numbered as in the stock firmware */
+enum { RADIO_OFF, RADIO_24G, RADIO_BT };
+
+#ifdef RADIO_STATS_ENABLE
+/* Link counters, each wrapping at 256, for a keymap's readout */
+typedef struct {
+    uint8_t sent;        /* frames to the radio */
+    uint8_t received;    /* frames from the radio */
+    uint8_t bad;         /* replies (type 2) and frames of type 8 with a wrong checksum or length */
+    uint8_t timeouts;    /* frames to the radio whose last byte was not sent within RADIO_TX_TIMEOUT_MS */
+    uint8_t uart_errors; /* FE, RXOV and TXCOL as they have occurred, ORed (SCON bits 7-5) */
+    uint8_t last_cmd;    /* the command of the last frame to the radio */
+} radio_stats_t;
+
+extern __xdata radio_stats_t radio_stats;
+#endif
+/* The last frame from the radio, and its length */
+extern __xdata uint8_t radio_frame[RADIO_RX_MAX];
+extern __xdata uint8_t radio_frame_len;
+/* Bytes from the radio of a frame that has not ended yet */
+extern volatile __data uint8_t radio_rx_len;
+/* From the last status reply in a radio mode: the host's LED state, and the link state on the selected channel (0 when
+ * the radio reports another channel or no link) */
+extern __xdata uint8_t radio_host_leds;
+extern __xdata uint8_t radio_link;
+
+/* The host driver at 2.4G and BT */
+extern host_driver_t radio_driver;
+
+/* Sets up the EUART and sends the first BT name; radio_task() sends the second. */
+void radio_init(void);
+/* Ends the frames from the radio and the frames to it that did not complete, and sends the next frame to it. */
+void radio_task(void);
+/* Sends the status request, if the link is free and the BT names have been sent. */
+bool radio_request_status(void);
+/* Selects channel ch (0 for 2.4G, 1-3 for BT1-BT3) and, with pair, starts pairing on it. */
+void radio_connect(uint8_t ch, bool pair);
+/* Sends the radio to its OFF state once the reports before it are sent. */
+void radio_disconnect(void);
+/* Sends the bond reset of the stock firmware's factory reset and waits for the reply. */
+void radio_reset_bonds(void);
+
+/* Declared here so that main.c, which includes this (MCS51_ISR_HEADERS in rules.mk), puts it in the interrupt vector
+ * table. */
+void radio_isr(void) __interrupt(INT_NO_EUART0);

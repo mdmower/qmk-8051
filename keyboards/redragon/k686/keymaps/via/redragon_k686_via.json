@@ -106,6 +106,26 @@
       "name": "Voice Command",
       "title": "Consumer usage Voice Command (0xCF)",
       "shortName": "VCmd"
+    },
+    {
+      "name": "BT channel 1",
+      "title": "At BT: select BT channel 1 (hold 3 s: pair)",
+      "shortName": "BT1"
+    },
+    {
+      "name": "BT channel 2",
+      "title": "At BT: select BT channel 2 (hold 3 s: pair)",
+      "shortName": "BT2"
+    },
+    {
+      "name": "BT channel 3",
+      "title": "At BT: select BT channel 3 (hold 3 s: pair)",
+      "shortName": "BT3"
+    },
+    {
+      "name": "2.4G",
+      "title": "At 2.4G: connect (hold 3 s: pair a receiver)",
+      "shortName": "2.4G"
     }
   ],
   "layouts": {
