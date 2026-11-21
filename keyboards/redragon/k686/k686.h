@@ -12,6 +12,7 @@
  *                         keycode for
  *   K686_BT1-K686_BT3     at BT: a press of less than 3 s selects BT channel 1-3, and a press of 3 s pairs it
  *   K686_24G              at 2.4G: a press of less than 3 s connects, and a press of 3 s pairs a receiver
+ *   K686_BATT             at 2.4G and BT on battery: while held, the number row shows the battery percent
  */
 enum k686_keycodes {
     K686_KNMD = RD_KB_SAFE_RANGE,
@@ -23,4 +24,5 @@ enum k686_keycodes {
     K686_BT2,
     K686_BT3,
     K686_24G,
+    K686_BATT,
 };

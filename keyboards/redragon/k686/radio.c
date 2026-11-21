@@ -47,6 +47,7 @@ _Static_assert(BITMAP + BITMAP_LEN == KEYBOARD_FRAME, "KEYBOARD_FRAME: the bitma
 #define CMD_STATUS 0x06
 #define CMD_NAME 0x09
 #define CMD_SLEEP 0x0B
+#define CMD_BATTERY 0x0D
 #define CMD_OFF 0x0E
 #define CMD_ACK3 0xF0
 #define CMD_ACK8 0xF1
@@ -68,12 +69,28 @@ _Static_assert(BITMAP + BITMAP_LEN == KEYBOARD_FRAME, "KEYBOARD_FRAME: the bitma
 #define GUARD_ROUNDS 3
 #define RESET_REPLY_MS 200
 
-/* Frames that wait for the link: acknowledgments, the link, and the two frames of the change to OFF */
+/*
+ * The battery percent on battery, as in the stock firmware: (value - 715) * 10 / 22, limited to 0-100, so 935 is
+ * 100 %. It is computed at every sixth status reply, and at the next one at start-up, after a change of mode, and after
+ * a type 3 frame, where the result replaces the percent and is sent to the radio also when it is the same. Otherwise a
+ * result PERCENT_JUMP or more away replaces it, a smaller rise is ignored, and a smaller drop lowers it by one once that
+ * many results in a row have been below it: percent_steps[] by the difference / 10.
+ */
+#define BATTERY_EMPTY 715
+#define BATTERY_FULL 935
+#define BATTERY_START 934
+#define PERCENT_REPLIES 6
+#define PERCENT_JUMP 30
+static __code const uint8_t percent_steps[4] = {20, 10, 5, 2};
+
+/* Frames that wait for the link: acknowledgments, the link, the two frames of the change to OFF, and the battery
+ * percent */
 #define CTRL_ACK3 0x01
 #define CTRL_ACK8 0x02
 #define CTRL_LINK 0x04
 #define CTRL_OFF 0x08
 #define CTRL_SLEEP 0x10
+#define CTRL_BATTERY 0x20
 /* Report frames that did not fit the queue: their current state is queued once an entry is free. */
 #define PENDING_KEYBOARD 0x01
 #define PENDING_EXTRA 0x02
@@ -83,8 +100,23 @@ __xdata radio_stats_t radio_stats;
 #endif
 __xdata uint8_t radio_frame[RADIO_RX_MAX];
 __xdata uint8_t radio_frame_len;
-__xdata uint8_t radio_host_leds;
-__xdata uint8_t radio_link;
+__xdata uint8_t  radio_host_leds;
+__xdata uint8_t  radio_link;
+__xdata uint16_t radio_battery = BATTERY_START;
+__xdata uint8_t  radio_percent = RADIO_NO_PERCENT;
+
+/* Status replies until the next computation of the percent; computations in a row with a result below the percent;
+ * the next result replaces the percent */
+static __xdata uint8_t percent_wait = 1;
+static __xdata uint8_t percent_count;
+static __xdata bool    percent_direct;
+static __xdata bool    usb_power;
+#ifdef RADIO_BATTERY_MOCK
+static __xdata bool mock;
+#    define MOCK_ON mock
+#else
+#    define MOCK_ON 0
+#endif
 
 static __xdata uint8_t          tx_buf[TX_MAX];
 static volatile __xdata uint8_t tx_busy;
@@ -270,6 +302,53 @@ void radio_init(void) {
     send_name(0, name_bt5);
 }
 
+static void percent_restart(void) {
+    percent_direct = true;
+    percent_wait   = 1;
+}
+
+static void percent_update(void) {
+    uint8_t p = 100;
+    uint8_t d;
+
+    if (MOCK_ON && percent_direct) {
+        percent_direct = false;
+        ctrl |= CTRL_BATTERY;
+    }
+    if (usb_power || MOCK_ON) {
+        return;
+    }
+    if (radio_battery < BATTERY_FULL) {
+        p = radio_battery <= BATTERY_EMPTY ? 0 : (radio_battery - BATTERY_EMPTY) * 10 / 22;
+    }
+    if (percent_direct || radio_percent == RADIO_NO_PERCENT) {
+        percent_direct = false;
+        percent_count  = 0;
+        radio_percent  = p;
+        ctrl |= CTRL_BATTERY;
+        return;
+    }
+    if (p < radio_percent) {
+        d = radio_percent - p;
+        if (++percent_count < percent_steps[d < 30 ? d / 10 : 3]) {
+            return;
+        }
+        percent_count = 0;
+        if (d < PERCENT_JUMP) {
+            p = radio_percent - 1;
+        }
+    } else {
+        percent_count = 0;
+        if (p - radio_percent < PERCENT_JUMP) {
+            return;
+        }
+    }
+    if (p != radio_percent) {
+        radio_percent = p;
+        ctrl |= CTRL_BATTERY;
+    }
+}
+
 static bool checksum_ok(const __xdata uint8_t *f, uint8_t len) {
     uint8_t i;
     uint8_t sum = 0;
@@ -285,7 +364,8 @@ static bool checksum_ok(const __xdata uint8_t *f, uint8_t len) {
  * checksum; the status reply (02 06) has 10 bytes and type 8 has 22. In a radio mode, the status reply gives the host
  * LEDs and the link: a link byte other than 0 on the selected channel is the link state, and otherwise the link frame
  * is sent again. A reply to a request sent before the last link frame, and a reply while a link frame waits, show the
- * link before that frame and leave it alone. Type 3 and type 8 frames are acknowledged.
+ * link before that frame and leave it alone. Each status reply gives the battery value. Type 3 and type 8 frames are
+ * acknowledged, and a type 3 frame restarts the percent, as in the stock firmware.
  */
 static void parse(const __xdata uint8_t *f, uint8_t n) {
     uint8_t i;
@@ -312,6 +392,13 @@ static void parse(const __xdata uint8_t *f, uint8_t n) {
     if (type == 2 && f[1] == CMD_STATUS) {
         radio_host_leds = f[3];
         status_wait     = false;
+        if (!MOCK_ON) {
+            radio_battery = f[6] | (uint16_t)f[7] << 8;
+        }
+        if (!--percent_wait) {
+            percent_wait = PERCENT_REPLIES;
+            percent_update();
+        }
         if (status_stale) {
             status_stale = false;
         } else if (!(ctrl & CTRL_LINK)) {
@@ -325,6 +412,7 @@ static void parse(const __xdata uint8_t *f, uint8_t n) {
         }
     } else if (type == 3) {
         ctrl |= CTRL_ACK3;
+        percent_restart();
     } else if (type == 8) {
         ctrl |= CTRL_ACK8;
     }
@@ -524,8 +612,8 @@ static void guard_task(void) {
 }
 
 /* Sends at most one frame per call: the start-up names and the acknowledgments without the P4.7 test, then the link,
- * the frames of the change to OFF once the reports before them are sent, the status request, and the reports, at
- * least the frame interval of the mode apart. The timer counts whole milliseconds, so a report waits until more than
+ * the frames of the change to OFF once the reports before them are sent, the battery percent in a radio mode after the
+ * link, the status request, and the reports, at least the frame interval of the mode apart. The timer counts whole milliseconds, so a report waits until more than
  * the interval has been counted. */
 void radio_task(void) {
     tx_check_timeout();
@@ -577,6 +665,11 @@ void radio_task(void) {
         }
         return;
     }
+    if ((ctrl & (CTRL_BATTERY | CTRL_LINK)) == CTRL_BATTERY && mode != RADIO_OFF) {
+        ctrl &= ~CTRL_BATTERY;
+        send_short(CMD_BATTERY, radio_percent, 0);
+        return;
+    }
     if (mode != RADIO_OFF && timer_elapsed(status_time) >= STATUS_INTERVAL_MS) {
         send_status();
         return;
@@ -606,7 +699,12 @@ bool radio_request_status(void) {
 }
 
 void radio_connect(uint8_t ch, bool pair) {
-    mode           = ch ? RADIO_BT : RADIO_24G;
+    uint8_t m = ch ? RADIO_BT : RADIO_24G;
+
+    if (m != mode) {
+        percent_restart();
+    }
+    mode           = m;
     frame_interval = ch ? FRAME_INTERVAL_BT_MS : FRAME_INTERVAL_24G_MS;
     channel        = ch;
     link_pair      = pair;
@@ -642,3 +740,29 @@ void radio_reset_bonds(void) {
         end_frame();
     }
 }
+
+/* At either change the percent is cleared, and after USB power ends the first result comes PERCENT_REPLIES replies
+ * later, as in the stock firmware. */
+void radio_set_usb_power(bool on) {
+    usb_power = on;
+    if (!MOCK_ON) {
+        radio_percent = RADIO_NO_PERCENT;
+        ctrl &= ~CTRL_BATTERY;
+    }
+    percent_wait = PERCENT_REPLIES;
+}
+
+#ifdef RADIO_BATTERY_MOCK
+/* The battery value of the percent is rounded up, so that each threshold of the low-battery checks (k686.c) falls
+ * between two whole percents. */
+void radio_mock_percent(uint8_t percent) {
+    mock          = percent != RADIO_NO_PERCENT;
+    radio_percent = percent;
+    if (mock) {
+        radio_battery = BATTERY_EMPTY + ((uint16_t)percent * 22 + 9) / 10;
+        ctrl |= CTRL_BATTERY;
+    } else {
+        percent_restart();
+    }
+}
+#endif

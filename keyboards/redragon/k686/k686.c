@@ -96,6 +96,15 @@ static uint8_t  link_key;
 static uint16_t link_key_time;
 static bool     link_key_paired;
 
+/* The battery (housekeeping_task_kb): K686_BATT is held; the battery is low or critical; the changes of the battery
+ * LED's blink still to come, and the polls of the current change */
+#define BLINK_CHANGES 10
+static bool    battery_key;
+static bool    battery_low;
+static bool    battery_critical;
+static uint8_t blink_changes;
+static uint8_t blink_polls;
+
 /* The keys are released through the driver of the mode that ends. At OFF the radio receives its OFF frames after those
  * releases (radio.c). */
 static void set_mode(uint8_t mode) {
@@ -137,6 +146,11 @@ static bool reset_armed;
 /* The volume and Mute codes of the knob keycodes are released at each key release in either mode, so that a mode
  * switch while a key is held does not leave a code pressed on the host. */
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    /* While the battery is low, each key press makes the battery LED blink red, as in the stock firmware. */
+    if (record->event.pressed && battery_low && !battery_critical) {
+        blink_changes = BLINK_CHANGES;
+        blink_polls   = 0;
+    }
     if (!process_record_user(keycode, record)) {
         return false;
     }
@@ -202,6 +216,9 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         }
         return false;
     }
+    case K686_BATT:
+        battery_key = record->event.pressed;
+        return false;
     }
     return true;
 }
@@ -248,23 +265,61 @@ void sh68f90_sleep_exit_kb(void) {
  * stock firmware, which drives nothing on the green channel (PWM21) there. */
 #define LOCK_LED_SLOT (14 * LED_FX_ROWS + 0)
 
+/* Every LED is off at critical battery. */
+static void lock_leds_set(led_t led_state) {
+    bool lit = !battery_critical;
+
+    led_fx_set_color(LOCK_LED_SLOT, lit && led_state.num_lock ? INDICATOR_VAL : 0, 0, lit && led_state.caps_lock ? INDICATOR_VAL : 0);
+}
+
 bool led_update_kb(led_t led_state) {
     bool res = led_update_user(led_state);
 
     if (res) {
-        led_fx_set_color(LOCK_LED_SLOT, led_state.num_lock ? INDICATOR_VAL : 0, 0, led_state.caps_lock ? INDICATOR_VAL : 0);
+        lock_leds_set(led_state);
     }
     return res;
 }
 
-/* The battery LED (matrix row 11, column 4) shows P7.7, as in the stock firmware: with USB power it is red while the
- * charger charges (P7.7 low) and green otherwise. P7.7 is polled with P4.4, and a level counts after 20 low or 200
- * high polls in a row. */
+/* The battery LED (matrix row 11, column 4), in the colors of the number-row keys (led_fx_color()). With USB power it
+ * shows P7.7, as in the stock firmware: red while the charger charges (P7.7 low) and green otherwise. P7.7 is polled
+ * with P4.4, and a level counts after 20 low or 200 high polls in a row. On battery at 2.4G and BT it has the color of
+ * the last number-row key that K686_BATT lights. While the battery is low, a key press makes it blink red:
+ * BLINK_CHANGES changes of BLINK_POLLS polls, starting lit. */
 #define BATTERY_LED_SLOT (11 * LED_FX_ROWS + 4)
 #define CHARGE_LOW_POLLS 20
 #define CHARGE_HIGH_POLLS 200
+#define BLINK_POLLS 16
 
-enum { BATTERY_OFF, BATTERY_RED, BATTERY_GREEN };
+/* Low battery, on battery at 2.4G and BT: a battery value below BATTERY_LOW (30 %) makes the battery low, one below
+ * BATTERY_CRITICAL (10 %) for CRITICAL_POLLS polls in a row makes it critical, and one above BATTERY_RECOVERED (40 % and
+ * above) for RECOVERED_POLLS polls in a row clears both, as USB power does. Low or critical turns the key lighting off,
+ * and critical turns every LED off. These are the stock firmware's values, except BATTERY_RECOVERED, which is 912
+ * there (90 %), so that only a charge clears the low battery. */
+#define BATTERY_LOW 781
+#define BATTERY_CRITICAL 737
+#define BATTERY_RECOVERED 802
+#define CRITICAL_POLLS 200
+#define RECOVERED_POLLS 100
+
+/*
+ * While K686_BATT is held at 2.4G and BT, the number row shows the battery percent in place of the key lighting:
+ * key k (0 for Grave, 1-9, 10 for 0) stands for k * 10 %. It is lit fully at that percent and above, and the key above
+ * the last one lit fully shows the rest of the percent in tenths (87 % lights Grave through 8 fully and 9 at 7 tenths).
+ * The key colors run from red at Grave to green at 0, at hue k * 6.4 on led_fx's wheel of 192. A key at f tenths has
+ * percent_val[f], the perceived brightness of f tenths by CIE 1931 lightness.
+ */
+#define NUMBER_ROW 1
+#define NUMBER_KEYS 11
+static __code const uint8_t key_red[NUMBER_KEYS]   = {255, 255, 255, 255, 255, 255, 207, 151, 103, 47, 0};
+static __code const uint8_t key_green[NUMBER_KEYS] = {0, 48, 104, 152, 208, 255, 255, 255, 255, 255, 255};
+static __code const uint8_t percent_val[11]        = {0, 3, 8, 16, 29, 47, 72, 104, 145, 195, 255};
+/* a * b / 255, rounded down; b = 255 gives a */
+#define SCALE8(a, b) ((uint8_t)(((uint16_t)(a) * (b) + (a)) >> 8))
+/* The battery LED's colors by battery_led: off, then the key colors at INDICATOR_VAL */
+static __code const uint8_t battery_red[NUMBER_KEYS + 1]   = {0, 208, 208, 208, 208, 208, 208, 168, 123, 84, 38, 0};
+static __code const uint8_t battery_green[NUMBER_KEYS + 1] = {0, 0, 39, 84, 124, 169, 208, 208, 208, 208, 208, 208};
+_Static_assert(INDICATOR_VAL == 208, "battery_red, battery_green: the key colors at INDICATOR_VAL");
 
 /* The 3-position switch: P0.7 low at 2.4G, P0.6 low at BT, both high at OFF. A position counts after 10 polls in a
  * row, as in the stock firmware, except the position at start-up, which counts at once. */
@@ -284,19 +339,24 @@ static uint16_t power_poll_time;
 static uint8_t  power_count;
 static bool     usb_power = false;
 static uint8_t  charge_count;
-static bool     charging    = false;
-static uint8_t  battery_led = BATTERY_OFF;
+static bool     charging = false;
+static uint8_t  battery_led;
+static uint8_t  critical_count;
+static uint8_t  recovered_count;
 static uint8_t  switch_next = RADIO_OFF;
 static uint8_t  switch_count;
 static uint8_t  mode_led;
 static uint8_t  mode_led_count;
 static bool     mode_led_blink;
+/* The percent that the number row shows, RADIO_NO_PERCENT for none; the key lighting is off */
+static uint8_t light_percent = RADIO_NO_PERCENT;
+static bool    light_off;
 
 static void mode_led_task(void) {
     uint8_t half = radio_link == 1 ? 8 : radio_link == 2 ? 25 : 0;
     uint8_t color;
 
-    if (k686_mode == RADIO_OFF || radio_link == 0 || radio_link > 3) {
+    if (k686_mode == RADIO_OFF || radio_link == 0 || radio_link > 3 || battery_critical) {
         color = 0;
     } else {
         color = mode_led_colors[k686_mode == RADIO_BT ? bt_channel : 0];
@@ -314,6 +374,104 @@ static void mode_led_task(void) {
         mode_led = color;
         led_fx_set_color(MODE_LED_SLOT, color & 1 ? INDICATOR_VAL : 0, color & 2 ? INDICATOR_VAL : 0, color & 4 ? INDICATOR_VAL : 0);
     }
+}
+
+static void battery_check(void) {
+    uint16_t v        = radio_battery;
+    bool     critical = battery_critical;
+
+    if (usb_power || k686_mode == RADIO_OFF) {
+        battery_low     = false;
+        critical        = false;
+        critical_count  = 0;
+        recovered_count = 0;
+    } else {
+        if (v < BATTERY_LOW) {
+            battery_low = true;
+        }
+        if (v >= BATTERY_CRITICAL) {
+            critical_count = 0;
+        } else if (critical_count < CRITICAL_POLLS && ++critical_count == CRITICAL_POLLS) {
+            critical = true;
+        }
+        if (v <= BATTERY_RECOVERED) {
+            recovered_count = 0;
+        } else if (++recovered_count >= RECOVERED_POLLS) {
+            recovered_count = 0;
+            battery_low     = false;
+            critical        = false;
+        }
+    }
+    if (critical != battery_critical) {
+        led_t leds = host_keyboard_led_state();
+
+        battery_critical = critical;
+        blink_changes    = 0;
+        lock_leds_set(leds);
+    }
+}
+
+/* battery_led: 0 off, or 1 + the number-row key whose color the LED has (1 red, NUMBER_KEYS green) */
+static void battery_led_task(void) {
+    uint8_t c = 0;
+
+    if (!battery_critical) {
+        if (blink_changes) {
+            if (!(blink_changes & 1)) {
+                c = 1;
+            }
+            if (++blink_polls >= BLINK_POLLS) {
+                blink_polls = 0;
+                blink_changes--;
+            }
+        } else if (usb_power) {
+            c = charging ? 1 : NUMBER_KEYS;
+        } else if (k686_mode != RADIO_OFF && radio_percent != RADIO_NO_PERCENT) {
+            c = radio_percent + 9;
+            c = c / 10 + 1;
+        }
+    }
+    if (c != battery_led) {
+        battery_led = c;
+        led_fx_set_color(BATTERY_LED_SLOT, battery_red[c], battery_green[c], 0);
+    }
+}
+
+/* The key lighting is rendered again when what led_fx_color() gives changes. */
+static void light_task(void) {
+    uint8_t p   = RADIO_NO_PERCENT;
+    bool    off = battery_low || battery_critical;
+
+    if (battery_key && k686_mode != RADIO_OFF && !battery_critical) {
+        p = radio_percent;
+    }
+    if (p != light_percent || off != light_off) {
+        light_percent = p;
+        light_off     = off;
+        led_fx_refresh();
+    }
+}
+
+void led_fx_color(uint8_t slot, __data uint8_t *rgb) {
+    uint8_t k, f, t, v;
+
+    if (light_percent != RADIO_NO_PERCENT) {
+        k = slot / LED_FX_ROWS;
+        if (slot - k * LED_FX_ROWS == NUMBER_ROW && k < NUMBER_KEYS) {
+            t = light_percent + 10;
+            f = t > k * 10 ? t - k * 10 : 0;
+            v = percent_val[f > 10 ? 10 : f];
+            rgb[0] = SCALE8(key_red[k], v);
+            rgb[1] = SCALE8(key_green[k], v);
+            rgb[2] = 0;
+            return;
+        }
+    } else if (!light_off) {
+        return;
+    }
+    rgb[0] = 0;
+    rgb[1] = 0;
+    rgb[2] = 0;
 }
 
 /* In USB suspend at OFF (usb_sleep()): the switch position counts as in housekeeping_task_kb(), and a new position that
@@ -354,7 +512,6 @@ void housekeeping_task_kb(void) {
         bool    level = gpio_read_pin(PORT4_4);
         bool    low   = !gpio_read_pin(PORT7_7);
         uint8_t pos   = switch_position();
-        uint8_t color;
 
         if (pos != switch_next) {
             switch_next  = pos;
@@ -373,6 +530,7 @@ void housekeeping_task_kb(void) {
         } else if (++power_count >= POWER_POLLS) {
             usb_power   = level;
             power_count = 0;
+            radio_set_usb_power(level);
         }
         gpio_write_pin(PORT7_6, !usb_power);
 
@@ -382,11 +540,9 @@ void housekeeping_task_kb(void) {
             charging     = low;
             charge_count = 0;
         }
-        color = !usb_power ? BATTERY_OFF : charging ? BATTERY_RED : BATTERY_GREEN;
-        if (color != battery_led) {
-            battery_led = color;
-            led_fx_set_color(BATTERY_LED_SLOT, color == BATTERY_RED ? INDICATOR_VAL : 0, color == BATTERY_GREEN ? INDICATOR_VAL : 0, 0);
-        }
+        battery_check();
+        battery_led_task();
+        light_task();
     }
     redragon_task();
     radio_task();

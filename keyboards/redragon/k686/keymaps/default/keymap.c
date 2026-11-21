@@ -18,11 +18,12 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      * up, Alt+Tab, Win+H, Win+D, search, media keys, volume), Fn+P, [, ], ; and ' are Home, End, Scroll Lock, Print
      * Screen and Pause, Fn+Win turns Win Lock on and off, Fn+Ctrl+Backspace clears the saved settings and restarts the
      * keyboard and resets the radio's BT bonds, Fn+knob press switches the knob between volume and key LED brightness,
-     * Fn+1-3 at BT select BT channel 1-3 (held 3 s: pair), Fn+4 at 2.4G connects (held 3 s: pairs a receiver).
+     * Fn+1-3 at BT select BT channel 1-3 (held 3 s: pair), Fn+4 at 2.4G connects (held 3 s: pairs a receiver),
+     * Fn+Delete held at 2.4G and BT on battery shows the battery percent on the number row.
      * Lighting (Shift reverses): Ins mode, PgUp hue, PgDn saturation, Up and Down brightness, Right and Left speed,
      * Backspace on/off. */
     [1] = LAYOUT_1800_ansi(
-        QK_BOOT, KC_BRID, KC_BRIU, LALT(KC_TAB), LGUI(KC_H), LGUI(KC_D), KC_WSCH, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, _______, RD_KMODE, RD_KHUE, RD_KSAT, K686_KNMD,
+        QK_BOOT, KC_BRID, KC_BRIU, LALT(KC_TAB), LGUI(KC_H), LGUI(KC_D), KC_WSCH, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, K686_BATT, RD_KMODE, RD_KHUE, RD_KSAT, K686_KNMD,
         _______, K686_BT1, K686_BT2, K686_BT3, K686_24G, _______, _______, _______, _______, _______, _______, _______, _______, RD_KTOGC, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_HOME, KC_END,  KC_SCRL, _______, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_PSCR, KC_PAUS, _______, _______, _______, _______,
@@ -42,7 +43,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     ),
     /* MAC Fn layer: layer 1 with F1-F12 on Fn+F1-F12 and without Win Lock */
     [3] = LAYOUT_1800_ansi(
-        QK_BOOT, KC_F1,   KC_F2,   KC_F3,   KC_F4,   KC_F5,   KC_F6,   KC_F7,   KC_F8,   KC_F9,   KC_F10,  KC_F11,  KC_F12,  _______, RD_KMODE, RD_KHUE, RD_KSAT, K686_KNMD,
+        QK_BOOT, KC_F1,   KC_F2,   KC_F3,   KC_F4,   KC_F5,   KC_F6,   KC_F7,   KC_F8,   KC_F9,   KC_F10,  KC_F11,  KC_F12,  K686_BATT, RD_KMODE, RD_KHUE, RD_KSAT, K686_KNMD,
         _______, K686_BT1, K686_BT2, K686_BT3, K686_24G, _______, _______, _______, _______, _______, _______, _______, _______, RD_KTOGC, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_HOME, KC_END,  KC_SCRL, _______, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_PSCR, KC_PAUS, _______, _______, _______, _______,

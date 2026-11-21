@@ -126,6 +126,11 @@
       "name": "2.4G",
       "title": "At 2.4G: connect (hold 3 s: pair a receiver)",
       "shortName": "2.4G"
+    },
+    {
+      "name": "Battery level",
+      "title": "At 2.4G and BT on battery: show the battery percent on the number row while held",
+      "shortName": "Batt"
     }
   ],
   "layouts": {

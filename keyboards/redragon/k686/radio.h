@@ -35,6 +35,11 @@ extern volatile __data uint8_t radio_rx_len;
  * the radio reports another channel or no link) */
 extern __xdata uint8_t radio_host_leds;
 extern __xdata uint8_t radio_link;
+/* The battery value of the last status reply in a radio mode, which the radio measures, and the battery percent on
+ * battery in a radio mode, RADIO_NO_PERCENT while there is none (with USB power, and before the first result) */
+#define RADIO_NO_PERCENT 0xFF
+extern __xdata uint16_t radio_battery;
+extern __xdata uint8_t  radio_percent;
 
 /* The host driver at 2.4G and BT */
 extern host_driver_t radio_driver;
@@ -51,6 +56,13 @@ void radio_connect(uint8_t ch, bool pair);
 void radio_disconnect(void);
 /* Sends the bond reset of the stock firmware's factory reset and waits for the reply. */
 void radio_reset_bonds(void);
+/* Whether USB powers the board (k686.c): the radio's value does not show the charge then, so there is no percent. */
+void radio_set_usb_power(bool on);
+#ifdef RADIO_BATTERY_MOCK
+/* With RADIO_BATTERY_MOCK in a keymap's config.h: a mock percent, which replaces the percent, also with USB power, and
+ * gives the battery value of that percent; RADIO_NO_PERCENT ends the mock. */
+void radio_mock_percent(uint8_t percent);
+#endif
 
 /* Declared here so that main.c, which includes this (MCS51_ISR_HEADERS in rules.mk), puts it in the interrupt vector
  * table. */

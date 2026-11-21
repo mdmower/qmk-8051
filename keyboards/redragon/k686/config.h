@@ -24,6 +24,8 @@
 #define LED_FX_COLUMNS MATRIX_ROWS
 #define LED_FX_ROWS 6
 #define LED_FX_SKIP_ENABLE
+/* k686.c replaces the key colors for the battery percent and turns the keys off at low battery (led_fx_color()). */
+#define LED_FX_COLOR_HOOK
 /* The LEDs are lit while USB is configured and not suspended, and while the 3-position switch is at 2.4G or BT (P0.7 or
  * P0.6 low), where they are lit without USB. */
 #define LED_PWM_LIT ((usb_configured && !usb_suspended) || (P0 & 0xC0) != 0xC0)
