@@ -46,6 +46,13 @@ void led_fx_set_color(uint8_t slot, uint8_t r, uint8_t g, uint8_t b);
 /* With LED_FX_MONO_HOOK in config.h, defined by the keyboard or keymap: brightness of the single-color LED in
  * slot, given its zone's brightness val. */
 uint8_t led_fx_mono_val(uint8_t slot, uint8_t val);
-/* Renders all LEDs again, for a change in what led_fx_mono_val() returns. */
+#endif
+#ifdef LED_FX_COLOR_HOOK
+/* With LED_FX_COLOR_HOOK in config.h, defined by the keyboard or keymap: called with the color that the effects give
+ * the LED in slot, before it is set; it may change rgb[0], rgb[1] and rgb[2] (red, green, blue). */
+void led_fx_color(uint8_t slot, __data uint8_t *rgb);
+#endif
+#if defined(LED_FX_MONO_HOOK) || defined(LED_FX_COLOR_HOOK)
+/* Renders all LEDs again, for a change in what a hook returns. */
 void led_fx_refresh(void);
 #endif

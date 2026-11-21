@@ -281,6 +281,9 @@ static void render_column(uint8_t c) {
             }
             hsv_to_rgb();
         }
+#ifdef LED_FX_COLOR_HOOK
+        led_fx_color(slot, rgb);
+#endif
         led_fx_set_color(slot, rgb[0], rgb[1], rgb[2]);
     }
 }
@@ -306,7 +309,7 @@ void led_fx_save(__xdata uint8_t *dst) {
     }
 }
 
-#ifdef LED_FX_MONO_HOOK
+#if defined(LED_FX_MONO_HOOK) || defined(LED_FX_COLOR_HOOK)
 void led_fx_refresh(void) {
     fx_valid = 0;
 }
