@@ -312,7 +312,7 @@ void protocol_post_init(void) {
 #endif
 
 #if defined(SH68F90_SUSPEND_SLEEP) && !defined(USB_SLEEP_HOLD_MS)
-/* Awake time after each wake and after the start of a suspend before the MCU powers down: a key press that woke it
+/* Awake time after each wake and after the start of a suspend before the MCU sleeps: a key press that woke it
  * must pass the matrix scan and the debounce before its report calls wake_host(), and the suspend hooks and the
  * housekeeping task turn the LEDs off first. */
 #    define USB_SLEEP_HOLD_MS 50
@@ -336,8 +336,8 @@ void protocol_pre_task(void) {
     /* Run the QMK suspend hooks when the bus enters or leaves suspend. Unlike LUFA and ChibiOS this does not wait in
      * a loop: the matrix is still scanned while suspended, and a key press wakes the host through wake_host() (if
      * the host enabled remote wake-up). After that signal the bus counts as suspended until the host resumes it.
-     * With SH68F90_SUSPEND_SLEEP the MCU powers down while the bus is suspended; bus activity wakes it, and a key
-     * press too if the host enabled remote wake-up. */
+     * With SH68F90_SUSPEND_SLEEP the MCU powers down while the bus is suspended, or idles with SH68F90_SUSPEND_POLL_MS
+     * (usb_sleep()); bus activity wakes it, and a key press too if the host enabled remote wake-up. */
     static bool     suspended = false;
     static uint16_t suspend_time;
 #    ifdef SH68F90_SUSPEND_SLEEP
@@ -354,7 +354,8 @@ void protocol_pre_task(void) {
 #    endif
         }
 #    ifdef SH68F90_SUSPEND_SLEEP
-        /* Not while an EEPROM save is due or runs: the timer that delays it stops in power-down */
+        /* Not while an EEPROM save is due or runs: the timer that delays it stops in power-down and runs slower in the
+         * idle mode of SH68F90_SUSPEND_POLL_MS */
         if (timer_elapsed(wake_time) >= USB_SLEEP_HOLD_MS && !EEPROM_BUSY()) {
             usb_sleep();
             wake_time = timer_read();

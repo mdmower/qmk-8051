@@ -604,6 +604,11 @@ void usb_send_resume(void) {
 }
 
 #ifdef SH68F90_SUSPEND_SLEEP
+#    ifdef SH68F90_SUSPEND_POLL_MS
+/* Counts of Timer 2 (SYSCLK / 12, mcs51_mcu.h) in SH68F90_SUSPEND_POLL_MS at the 128 kHz of mcs51_clock_stop() */
+#        define POLL_COUNTS (128000UL / 12 * SH68F90_SUSPEND_POLL_MS / 1000)
+_Static_assert(POLL_COUNTS >= 1 && POLL_COUNTS <= 0xFFFF, "SH68F90_SUSPEND_POLL_MS: 1-6000");
+#    endif
 /*
  * Power-down in USB suspend (datasheet 8.4.3 and 8.9.3). Only the USB interrupt, and the keyboard's key interrupt if
  * the host enabled remote wake-up, stay enabled; resume, bus reset and key presses wake the MCU, and the interrupt
@@ -614,6 +619,10 @@ void usb_send_resume(void) {
  * SUSLO = 0x55 and the write of PCON.PD must be consecutive instructions, followed by at least three NOPs. On the
  * 8051 an instruction that writes IE delays interrupts by one more instruction: an interrupt that is pending at SETB
  * EA runs between the SUSLO and the PCON write, and the MCU does not power down.
+ * With SH68F90_SUSPEND_POLL_MS the MCU idles instead (datasheet 8.9.2), and a change of D+ or D- in suspend wakes it
+ * from idle mode as from power-down (8.4.3, design spec 2). Timer 2 also wakes it every SH68F90_SUSPEND_POLL_MS, and
+ * each of these wakes adds one tick to the QMK timer. The watchdog runs in idle mode, so each wake restarts its count.
+ * The sleep ends when the bus leaves suspend or sh68f90_sleep_poll_kb() returns true.
  */
 void usb_sleep(void) {
     uint8_t ien0;
@@ -627,13 +636,30 @@ void usb_sleep(void) {
     ien0 = IEN0;
     ien1 = IEN1;
     sh68f90_sleep_enter_kb(usb_remote_wakeup);
-    ET2  = 0;
+#    ifndef SH68F90_SUSPEND_POLL_MS
+    ET2 = 0;
+#    endif
     IEN1 = bEUSB;
     mcs51_clock_stop();
     usb_sleeping = true;
+#    ifdef SH68F90_SUSPEND_POLL_MS
+    TR2    = 0;
+    RCAP2L = (0x10000 - POLL_COUNTS) & 0xff;
+    RCAP2H = ((0x10000 - POLL_COUNTS) >> 8) & 0xff;
+    TL2    = RCAP2L;
+    TH2    = RCAP2H;
+    TR2    = 1;
+    do {
+        (void)RSTSTAT;
+        __asm__("setb _EA\n mov _SUSLO,#0x55\n orl _PCON,#0x01\n nop\n nop\n nop\n nop\n nop\n nop");
+        EA = 0;
+    } while (usb_suspended && !sh68f90_sleep_poll_kb());
+    MCS51_TIMER_INIT();
+#    else
     (void)RSTSTAT;
     __asm__("setb _EA\n mov _SUSLO,#0x55\n orl _PCON,#0x02\n nop\n nop\n nop\n nop\n nop\n nop");
     EA = 0;
+#    endif
     mcs51_clock_restart();
     (void)RSTSTAT;
     usb_sleeping = false;

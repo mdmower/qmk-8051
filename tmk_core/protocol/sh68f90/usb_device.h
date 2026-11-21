@@ -45,12 +45,18 @@ void usb_device_init(void);
 void usb_device_stop(void);
 void usb_send_resume(void);
 #ifdef SH68F90_SUSPEND_SLEEP
-/* Powers the MCU down while the bus is suspended (USB 2.0 7.1.7.6, 7.2.3); returns after the wake. */
+/* Powers the MCU down while the bus is suspended (USB 2.0 7.1.7.6, 7.2.3), or with SH68F90_SUSPEND_POLL_MS lets it idle
+ * at 128 kHz and wake every SH68F90_SUSPEND_POLL_MS; returns after the wake. */
 void usb_sleep(void);
-/* Defined by the keyboard: called with interrupts off before the MCU powers down (key_wake: set up the keys as a wake
- * source) and after it wakes. */
+/* Defined by the keyboard: called with interrupts off before the MCU sleeps (key_wake: set up the keys as a wake source)
+ * and after it wakes. */
 void sh68f90_sleep_enter_kb(bool key_wake);
 void sh68f90_sleep_exit_kb(void);
+#    ifdef SH68F90_SUSPEND_POLL_MS
+/* Defined by the keyboard: called with interrupts off at SYSCLK = 128 kHz after each wake from idle mode; true ends the
+ * sleep. */
+bool sh68f90_sleep_poll_kb(void);
+#    endif
 #endif
 
 #pragma save
