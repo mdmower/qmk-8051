@@ -41,6 +41,8 @@ extern volatile bool usb_isp_requested; /* feature report REPORT_ID_SINOWEALTH_I
 extern uint8_t kbd_report[KEYBOARD_REPORT_SIZE];
 
 void usb_device_init(void);
+/* Disconnects from the host until usb_device_init() */
+void usb_device_stop(void);
 void usb_send_resume(void);
 #ifdef SH68F90_SUSPEND_SLEEP
 /* Powers the MCU down while the bus is suspended (USB 2.0 7.1.7.6, 7.2.3); returns after the wake. */

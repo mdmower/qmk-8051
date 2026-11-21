@@ -571,6 +571,25 @@ void usb_device_init(void) {
     USBCON |= bSW1CON;
 }
 
+/* Disconnects from the host: the pull-up on D+ is removed, so that the host sees the device leave, and the USB module
+ * and its interrupt are turned off. The state variables take the values of a bus reset; usb_device_init() connects
+ * again. The USB module's regulator stays on. */
+void usb_device_stop(void) {
+    IEN1 &= ~bEUSB;
+    USBCON &= ~bSW1CON;
+    USBCON                = 0;
+    ep0_state             = EP0_IDLE;
+    usb_configured        = false;
+    usb_suspended         = false;
+    usb_remote_wakeup     = false;
+    usb_wakeup_sent       = false;
+    usb_keyboard_protocol = 1;
+    usb_keyboard_idle     = KEYBOARD_IDLE_DEFAULT;
+#ifdef RAW_ENABLE
+    usb_raw_out_waiting = false;
+#endif
+}
+
 /* Remote wake-up (USB 2.0 7.1.7.7): resume signaling only after the bus has been idle for 5 ms. A device detects
  * suspend after 3 ms of idle bus (USB 2.0 7.1.7.6), so usb_suspended still set 2 ms later means at least 5 ms. The
  * controller drives the resume signal for 5 ms once WKUP is set and then clears the bit (datasheet 8.4.4). */
