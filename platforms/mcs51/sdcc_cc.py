@@ -19,7 +19,8 @@ Compile (`-c`):
      code without an error of its own.
   4. Compile the source to OBJ.asm (`sdcc -S`). A file with weak definitions is compiled with --nopurity:
      otherwise SDCC drops calls to an empty function defined in the same file, and the weak definition would
-     replace the one linked from another file.
+     replace the one linked from another file. Then check_asm() on OBJ.asm: an error for each use of DPTR after a
+     call of ___gptr_cmp, which SDCC 4.6.0 emits without an error of its own.
   5. Assemble OBJ.asm to OBJ (sdas8051; SDCC's .rel format).
   With --codeseg-per-object the code of each object is its own area, CSEG_ and the object's path, so that the
   linker places the objects' code around absolute code areas (an MCU's reserved addresses, in its vendor files)
@@ -236,6 +237,75 @@ def clang_analysis(src, ana, base):
     return weak
 
 
+# A comparison of generic pointers whose result goes to xdata (a variable, or a parameter of a called function): SDCC
+# 4.6.0 loads DPTR with the result's address, passes the first pointer to ___gptr_cmp in DPL, DPH and B, and stores
+# the result through DPTR, so that it goes to the object that the pointer names. Confirmed in s51.
+GPTR_CMP_CHECK = ("result of a comparison of generic pointers stored in xdata, also as an argument (store constants "
+                  "in an if/else on the comparison)")
+ASM_LABEL_RE = re.compile(r"^\s*(\d+\$|[A-Za-z_.][\w$.]*)::?")
+ASM_C_LINE_RE = re.compile(r"^;\s*(\S.*?):(\d+):")
+COND_JUMPS = {"jz", "jnz", "jc", "jnc", "jb", "jnb", "jbc", "cjne", "djnz"}
+JUMPS = {"sjmp", "ajmp", "ljmp"}
+DPTR_PARTS = {"dptr": 3, "dpl": 1, "dph": 2}
+
+
+def check_asm(src, asm):
+    """Dies at a use of DPTR (@dptr, @a+dptr, inc dptr) that a path from a call of ___gptr_cmp reaches before DPL and
+    DPH are both loaded, a call, or a return."""
+    with open(asm, errors="replace") as f:
+        lines = f.read().splitlines()
+    # sdas takes a local label (digits and $) as valid between the labels of other forms around it, so it is kept
+    # with the number of that scope.
+    code, labels, scope = [], {}, 0
+    for n, line in enumerate(lines):
+        c = line.split(";", 1)[0]
+        m = ASM_LABEL_RE.match(c)
+        if m:
+            if m.group(1)[0].isdigit():
+                labels[(scope, m.group(1))] = len(code)
+            else:
+                scope += 1
+                labels[m.group(1)] = len(code)
+            c = c[m.end():]
+        parts = c.split(None, 1)
+        if parts and not parts[0].startswith("."):
+            ops = [o.strip() for o in parts[1].split(",")] if len(parts) > 1 else []
+            target = ops[-1] if ops else ""
+            code.append((n, parts[0].lower(), ops, (scope, target) if target[:1].isdigit() else target))
+    found = []
+    for i, (call, op, ops, _) in enumerate(code):
+        if op not in ("lcall", "acall") or ops != ["___gptr_cmp"]:
+            continue
+        todo, seen = [(i + 1, 0)], set()
+        while todo:
+            j, loaded = todo.pop()
+            while j < len(code) and (j, loaded) not in seen:
+                seen.add((j, loaded))
+                n, op, ops, target = code[j]
+                low = [o.lower() for o in ops]
+                if op in ("mov", "pop") and low and low[0] in DPTR_PARTS:
+                    loaded |= DPTR_PARTS[low[0]]
+                    if loaded == 3:
+                        break
+                elif any(o in ("dptr", "@dptr", "@a+dptr") for o in low):
+                    where = next((m for m in map(ASM_C_LINE_RE.match, reversed(lines[:call])) if m), None)
+                    found.append("%s%s:%d: %s" % ("%s:%s: " % where.groups() if where else "", asm, n + 1,
+                                                  GPTR_CMP_CHECK))
+                    break
+                if op in ("lcall", "acall", "ret", "reti"):
+                    break
+                if op in JUMPS:
+                    if target not in labels:
+                        break
+                    j = labels[target]
+                    continue
+                if op in COND_JUMPS and target in labels:
+                    todo.append((labels[target], loaded))
+                j += 1
+    if found:
+        die("%s: SDCC 4.6.0 compiles these to wrong code:\n  %s" % (src, "\n  ".join(found)))
+
+
 def code_area_name(obj):
     """CSEG_ and the object's path below the build's object directory (the last obj_* component), with non-word
     characters as _."""
@@ -276,6 +346,7 @@ def compile_c(args):
         cc += ["--codeseg", code_area_name(obj)]
     asm = base + ".asm"
     run([SDCC, "-S"] + cc + args.pp + [src, "-o", asm])
+    check_asm(src, asm)
     if args.mode == "asm":
         return
     run([SDAS, "-plosgffw", obj, asm])
