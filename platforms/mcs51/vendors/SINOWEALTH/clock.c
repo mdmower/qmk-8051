@@ -38,3 +38,29 @@ void mcs51_clock_restart(void) {
     PLLCON |= bPLLFS;
     CLKCON |= bFS;
 }
+
+/* REGCON is restored before mcs51_clock_restart(), which takes longer than the 500 us the USB regulator needs to
+ * stabilize before the USB module may start (datasheet 8.1). */
+void mcs51_idle_poll(uint16_t counts, bool (*poll)(void)) {
+    uint8_t  regcon = REGCON;
+    uint16_t reload = 0 - counts;
+
+    mcs51_clock_stop();
+    REGCON = 0;
+    TR2    = 0;
+    RCAP2L = reload & 0xff;
+    RCAP2H = reload >> 8;
+    TL2    = RCAP2L;
+    TH2    = RCAP2H;
+    TR2    = 1;
+    ET2    = 1;
+    do {
+        (void)RSTSTAT;
+        MCS51_IDLE();
+        EA = 0;
+    } while (!poll());
+    MCS51_TIMER_INIT();
+    REGCON = regcon;
+    mcs51_clock_restart();
+    (void)RSTSTAT;
+}

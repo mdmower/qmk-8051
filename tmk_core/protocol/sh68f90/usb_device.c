@@ -616,9 +616,6 @@ _Static_assert(POLL_COUNTS >= 1 && POLL_COUNTS <= 0xFFFF, "SH68F90_SUSPEND_POLL_
  * (design spec 4) keeps it on in power-down with a USB wake-up, although the REGCON description (8.1) asks for it to
  * be off before power-down. Not after a remote wake-up signal, which has cleared GOSUSP: the host then resumes the
  * bus (USB 2.0 7.1.7.7).
- * SUSLO = 0x55 and the write of PCON.PD must be consecutive instructions, followed by at least three NOPs. On the
- * 8051 an instruction that writes IE delays interrupts by one more instruction: an interrupt that is pending at SETB
- * EA runs between the SUSLO and the PCON write, and the MCU does not power down.
  * With SH68F90_SUSPEND_POLL_MS the MCU idles instead (datasheet 8.9.2), and a change of D+ or D- in suspend wakes it
  * from idle mode as from power-down (8.4.3, design spec 2). Timer 2 also wakes it every SH68F90_SUSPEND_POLL_MS, and
  * each of these wakes adds one tick to the QMK timer. The watchdog runs in idle mode, so each wake restarts its count.
@@ -651,13 +648,13 @@ void usb_sleep(void) {
     TR2    = 1;
     do {
         (void)RSTSTAT;
-        __asm__("setb _EA\n mov _SUSLO,#0x55\n orl _PCON,#0x01\n nop\n nop\n nop\n nop\n nop\n nop");
+        MCS51_IDLE();
         EA = 0;
     } while (usb_suspended && !sh68f90_sleep_poll_kb());
     MCS51_TIMER_INIT();
 #    else
     (void)RSTSTAT;
-    __asm__("setb _EA\n mov _SUSLO,#0x55\n orl _PCON,#0x02\n nop\n nop\n nop\n nop\n nop\n nop");
+    MCS51_POWER_DOWN();
     EA = 0;
 #    endif
     mcs51_clock_restart();
