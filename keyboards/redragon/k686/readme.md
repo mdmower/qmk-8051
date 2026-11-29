@@ -2,8 +2,6 @@
 
 98-key ANSI mechanical keyboard with a knob, a MAC/WIN switch, and a battery for its 2.4 GHz and Bluetooth modes, using a Sinowealth SH68F90A microcontroller. Because other keyboards share the stock USB ID `258a:010c`, verify that the label on the back of your keyboard states **K686**.
 
-**Wireless idle sleep and battery monitoring are not implemented yet.** In 2.4G and Bluetooth modes, the keyboard and its LEDs remain on until the battery drains, so set the mode switch to **OFF** when not in use.
-
 - **Keyboard Maintainer:** [mdmower](https://github.com/mdmower)
 - **Hardware Supported:** Redragon K686WB-RGB-PRO with Sinowealth SH68F90A MCU (stock `258a:010c`, QMK `5244:0686`)
 - **Status:** Tested on Linux (wired, 2.4G, and Bluetooth) and Windows 11 (wired)
@@ -29,7 +27,7 @@ With the mode switch at **OFF**, enter the Sinowealth ISP bootloader (`0603:1020
 ## Keymaps and Lighting
 
 - **Keymaps:** `default` and `via` ([redragon_k686_via.json](keymaps/via/redragon_k686_via.json), ~1050 bytes available for macros). The `via` keymap has the four layers of `default`. Layers 0 and 1 are the WIN base and Fn layers, and layers 2 and 3 are the MAC base and Fn layers.
-- **Free flash space:** 18.0 KB (`default`, store at `0xEA00–0xEDFF`), 5.7 KB (`via`, store at `0xDE00–0xEDFF`).
+- **Free flash space:** 16.8 KB (`default`, store at `0xEA00–0xEDFF`), 4.6 KB (`via`, store at `0xDE00–0xEDFF`).
 - **Base layer:** 98-key ANSI layout (`LAYOUT_1800_ansi`) and the knob at the top right.
 - **Mode switch:** **OFF** selects wired USB mode, **2.4G** connects to the USB receiver, and **BT** connects to the host on the selected Bluetooth channel (BT1–BT3, advertising as "K686 Eisa Pro BT5.0" for Bluetooth LE and "K686 Eisa Pro BT3.0" for classic Bluetooth). In **2.4G** and **BT** modes, the USB port is used only for charging.
 - **MAC/WIN switch:** At **WIN**, F1–F12 send F1–F12, and Fn+F1–F12 send the functions on the keycaps. At **MAC**, F1–F12 send the Mac functions, Fn+F1–F12 send F1–F12, and Left Win, Left Alt, Right Alt, and Right Ctrl send Option, Command, Right Command, and Right Option. At MAC the keyboard also turns Win Lock off.
@@ -40,8 +38,8 @@ With the mode switch at **OFF**, enter the Sinowealth ISP bootloader (`0603:1020
     - **Fn+Esc** (bootloader), **Fn+Win** (Win Lock, WIN only), **Fn+Ctrl+Backspace** (clear saved settings and Bluetooth pairings), **Fn+knob press** (knob mode), and the key lighting controls below.
     - **Fn+1–3 (BT mode):** Tap to select Bluetooth channel 1–3; hold for 3 seconds to start pairing on that channel.
     - **Fn+4 (2.4G mode):** Tap to connect to the receiver; hold for 3 seconds to pair a receiver.
-    - **Fn+Del:** Sends Delete (the stock battery level display is not implemented).
-- **Indicators:** Num Lock and Caps Lock light white. With USB power, the battery LED is red while charging and green otherwise. The mode LED is off in **OFF** mode, white in **2.4G** mode, and blue, red, or green for BT1–BT3; it blinks rapidly while pairing, blinks slowly while connecting, and stays solid once connected.
+    - **Fn+Del (2.4G and BT modes):** Hold to show the battery level on the number row (see [Battery and Sleep](#battery-and-sleep)).
+- **Indicators:** Num Lock and Caps Lock light white. With USB power, the battery LED is red while charging and green otherwise. On battery power in **2.4G** and **BT** modes, its color indicates the battery level (see [Battery and Sleep](#battery-and-sleep)). The mode LED is off in **OFF** mode, white in **2.4G** mode, and blue, red, or green for BT1–BT3; it blinks rapidly while pairing, blinks slowly while connecting, and stays solid once connected.
 
 See [Using the Keyboard](../../../readme.md#using-the-keyboard) for VIA setup, backing up and restoring code flash settings (`--settings`), and the full list of key lighting modes.
 
@@ -65,11 +63,19 @@ See [Using the Keyboard](../../../readme.md#using-the-keyboard) for VIA setup, b
 | Turn   | Volume down / up      | Key lighting brightness down / up |
 | Press  | Mute                  | Key lighting on / off             |
 
+## Battery and Sleep
+
+Battery monitoring and idle sleep apply only in **2.4G** and **BT** modes on battery power. On USB power, the keyboard stays awake, and the battery level is unavailable because the radio's reading does not reflect the actual charge.
+
+- **Battery level:** Hold **Fn+Del** to show the battery level on the number row, temporarily overriding the key lighting. **Backtick (\`)** represents 0%, **1** is 10%, **2** is 20%, ..., and **0** is 100%, transitioning from red to green. Each key is fully lit when the battery is at or above that key's percentage, and the key after the last fully lit one scales in brightness to show progress toward the next 10%. For example, at 87%, **Backtick (\`)** through **8** are fully lit, **9** is at 70% brightness, and **0** is off. The battery indicator uses the same color scheme, showing the color of the last lit key (**9** in the example above). The keyboard also reports the battery level to the radio so Bluetooth hosts can display it.
+- **Low battery:** Below 30%, key lighting turns off and each key press blinks the battery LED red. If the level stays below 10% for 2 seconds, all LEDs turn off and the keyboard sleeps; pressing a key wakes it for 1.6 seconds before it sleeps again. Normal operation resumes when the battery is above 40% or when USB power is connected.
+- **Idle sleep:** After 3 minutes without a key press or knob turn, the LEDs turn off and the keyboard sleeps. Pressing any key (including the knob) or connecting USB power wakes it; turning the knob does not. Define `K686_IDLE_SLEEP_MS` in a keymap's `config.h` to change the timeout.
+
 ## Board-Specific Limitations
 
 In addition to the general [8051 platform limitations](../../../readme.md#known-limitations):
 
-- **Battery and idle sleep:** The battery level display (**Fn+Del**), low-battery handling, and the 3-minute wireless idle sleep are not implemented.
+- **Tap and one-shot keys:** Disabled in all K686 keymaps (`NO_ACTION_TAPPING` and `NO_ACTION_ONESHOT` in `config.h`) to save flash space.
 - **NKRO keycode range:** The K686's NKRO report has a 14-byte bitmap (`NKRO_REPORT_BITS = 14`) so that it fits the shared 16-byte USB endpoint, and the bitmap covers usages up to `F20`. Keycodes above `F20`, such as `F21–F24` and the international and language keys, are sent only while NKRO is off.
 - **No debug console:** `print` and the QMK console are unavailable (`NO_PRINT`).
 
@@ -79,4 +85,4 @@ In addition to the general [8051 platform limitations](../../../readme.md#known-
 - **Key matrix:** 19 rows × 6 columns. The PWM0 interrupt handler ([led_pwm.c](../common-sh68f90/led_pwm.c)) drives the rows `P6.0–P6.7, P5.0–P5.2, P5.7, P4.0, P4.2, P4.3, P4.5, P4.6, P7.4, P0.5` low one at a time and reads the columns `P7.0–P7.3, P5.3, P5.4`, which are inputs with pull-ups. Esc is at `(P6.0, P7.0)`, and the knob press is the key at `(P0.5, P7.0)`.
 - **LEDs:** An LED matrix with the key matrix rows as its columns and one PWM channel per color. LED rows 0 and 1 are on `P1.0–P1.5`, rows 2 and 3 on `P2.0–P2.5`, row 4 on `P3.3–P3.5`, and row 5 on `P3.0–P3.2`. Num Lock and Caps Lock are on the red and blue channels of the LED position at matrix row 14, column 0. The battery LED is at matrix row 11, column 4, and the mode LED at row 11, column 5.
 - **Knob and switches (inputs with pull-ups):** knob on `P0.3` and `P4.1`, MAC/WIN switch on `P0.4` (low at MAC), and mode switch on `P0.6` and `P0.7`.
-- **Power and radio:** `P4.4` is high with USB power, and `P7.7` is low while the battery charges. The radio chip communicates over UART on `P5.5` (TXD) and `P5.6` (RXD); the MCU drives `P0.2` low while sending a frame, and the radio drives `P4.7` low while sending a frame.
+- **Power and radio:** `P4.4` is high with USB power, and `P7.7` is low while the battery charges. The radio chip communicates over UART on `P5.5` (TXD) and `P5.6` (RXD); the MCU drives `P0.2` low while sending a frame, and the radio drives `P4.7` low while sending a frame. The MCU does not measure the battery directly; instead, the radio reports battery readings in its status frames.
