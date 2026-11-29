@@ -40,6 +40,9 @@ extern __xdata uint8_t radio_link;
 #define RADIO_NO_PERCENT 0xFF
 extern __xdata uint16_t radio_battery;
 extern __xdata uint8_t  radio_percent;
+/* Set on each type 8 frame from the radio (inferred to be a vendor-app command forwarded by the receiver or BT host);
+ * cleared by k686.c. The stock firmware resets its idle timer on these frames. */
+extern __xdata bool radio_type8;
 
 /* The host driver at 2.4G and BT */
 extern host_driver_t radio_driver;
@@ -56,6 +59,13 @@ void radio_connect(uint8_t ch, bool pair);
 void radio_disconnect(void);
 /* Sends the bond reset of the stock firmware's factory reset and waits for the reply. */
 void radio_reset_bonds(void);
+/* Prepare the radio for idle sleep, matching the stock firmware: send already-queued reports (such as key releases) for
+ * about 154 ms, drop any remaining ones, put the radio to sleep, and disable the EUART interrupt. Blocks for about
+ * 180 ms. */
+void radio_sleep(void);
+/* Wake the radio after idle sleep, matching the stock firmware: re-enable the EUART interrupt, drive P0.2 low (it stays
+ * low until the next frame finishes), and wait 13 ms. */
+void radio_wake(void);
 /* Whether USB powers the board (k686.c): the radio's value does not show the charge then, so there is no percent. */
 void radio_set_usb_power(bool on);
 #ifdef RADIO_BATTERY_MOCK

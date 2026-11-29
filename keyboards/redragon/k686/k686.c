@@ -88,6 +88,19 @@ __attribute__((weak)) bool k686_usb_at_radio(void) {
 static uint8_t k686_mode = RADIO_OFF;
 static bool    usb_stopped;
 
+/* Idle sleep in 2.4G and BT modes, without USB power and with the USB device stopped (a keymap may keep USB running).
+ * Normally, the board sleeps once K686_IDLE_SLEEP_MS (overridable in a keymap's config.h) has elapsed since both the
+ * last key or knob event (QMK input activity) and the last idle-timer reset: a mode change, a transition into link
+ * state 3, a type 8 radio frame, losing USB power, or waking from sleep. On critical battery, it sleeps immediately and
+ * then CRITICAL_AWAKE_MS after each wake, matching the stock firmware's low-battery blink duration. */
+#ifndef K686_IDLE_SLEEP_MS
+#    define K686_IDLE_SLEEP_MS 180000
+#endif
+#define CRITICAL_AWAKE_MS 1600
+static uint32_t idle_time;
+static uint32_t wake_time;
+static uint8_t  last_link;
+
 /* A link key held in its mode (1-3 for Fn+1-Fn+3 at BT, LINK_KEY_24G for Fn+4 at 2.4G, 0 none), the time of its
  * press, and whether the hold has started pairing */
 #define PAIR_HOLD_MS 3000
@@ -112,7 +125,8 @@ static void set_mode(uint8_t mode) {
         return;
     }
     clear_keyboard();
-    link_key = 0;
+    link_key  = 0;
+    idle_time = timer_read32();
     if (mode != RADIO_OFF) {
         if (!usb_stopped && !k686_usb_at_radio()) {
             usb_device_stop();
@@ -474,6 +488,93 @@ void led_fx_color(uint8_t slot, __data uint8_t *rgb) {
     rgb[2] = 0;
 }
 
+/* During sleep, pull-ups are disabled on any of the knob (P0.3, P4.1), MAC/WIN switch (P0.4), 3-position switch (P0.6,
+ * P0.7), and charge-status (P7.7) pins that currently read low, avoiding pull-up current draw while keeping them as
+ * inputs. USB pins P0.0 and P0.1 are driven low as outputs, as in the stock firmware (USB is off during idle sleep). */
+#define SLEEP_PULLUPS_P0 0xD8
+#define SLEEP_PULLUPS_P4 0x02
+#define SLEEP_PULLUPS_P7 0x80
+#define USB_PINS 0x03
+/* During idle sleep, the MCU wakes every SLEEP_POLL_MS ms to read P4.4 (which has no interrupt). Detecting USB power
+ * for POWER_POLLS consecutive polls exits sleep, just as a key press does. */
+#define SLEEP_POLL_MS 10
+_Static_assert(MCS51_POLL_COUNTS(SLEEP_POLL_MS) >= 1 && MCS51_POLL_COUNTS(SLEEP_POLL_MS) <= 0xFFFF, "SLEEP_POLL_MS: 1-6000");
+static uint8_t sleep_power_count;
+
+static bool idle_sleep_poll(void) {
+    if (LED_PWM_KEY_WOKE()) {
+        return true;
+    }
+    if (!gpio_read_pin(PORT4_4)) {
+        sleep_power_count = 0;
+        return false;
+    }
+    return ++sleep_power_count >= POWER_POLLS;
+}
+
+/* Put the radio to sleep first (radio_sleep()), then idle the MCU at 128 kHz (mcs51_idle_poll()) with LEDs and key
+ * scanning off, every strobe low, and key presses waking the MCU via INT4 (led_pwm.h). P7.5 is set high and P7.6 low,
+ * matching the stock firmware. Because any key already held on entry is already pulling its input low, waking requires
+ * pressing another key or releasing and re-pressing the held one. */
+static void idle_sleep(void) {
+    uint8_t ien0, ien1, p0pcr, p4pcr, p7pcr, row;
+
+    clear_keyboard();
+    radio_sleep();
+    /* Skip idle sleep and re-wake the radio if any key changed during radio_sleep(): matrix_get_row() still holds the
+     * last scan while led_pwm_keys reflects the latest LED phase. */
+    for (row = 0; row < MATRIX_ROWS; row++) {
+        if (matrix_get_row(row) != led_pwm_keys[row]) {
+            break;
+        }
+    }
+    if (row == MATRIX_ROWS) {
+        ien0 = IEN0;
+        ien1 = IEN1;
+        IEN0 = 0;
+        IEN1 = 0;
+        led_pwm_sleep(true);
+        gpio_write_pin_high(PORT7_5);
+        gpio_write_pin_low(PORT7_6);
+        P0 &= (uint8_t)~USB_PINS;
+        P0CR |= USB_PINS;
+        p0pcr = P0PCR;
+        p4pcr = P4PCR;
+        p7pcr = P7PCR;
+        P0PCR = p0pcr & (P0 | (uint8_t)~SLEEP_PULLUPS_P0);
+        P4PCR = p4pcr & (P4 | (uint8_t)~SLEEP_PULLUPS_P4);
+        P7PCR = p7pcr & (P7 | (uint8_t)~SLEEP_PULLUPS_P7);
+        sleep_power_count = 0;
+        mcs51_idle_poll(MCS51_POLL_COUNTS(SLEEP_POLL_MS), idle_sleep_poll);
+        P0PCR = p0pcr;
+        P4PCR = p4pcr;
+        P7PCR = p7pcr;
+        P0CR &= (uint8_t)~USB_PINS;
+        gpio_write_pin_low(PORT7_5);
+        gpio_write_pin(PORT7_6, !usb_power);
+        led_pwm_wake();
+        IEN1 = ien1;
+        IEN0 = ien0;
+    }
+    radio_wake();
+    idle_time = timer_read32();
+    wake_time = idle_time;
+}
+
+static void idle_task(void) {
+    if ((radio_link == 3 && last_link != 3) || radio_type8) {
+        idle_time   = timer_read32();
+        radio_type8 = false;
+    }
+    last_link = radio_link;
+    if (k686_mode == RADIO_OFF || !usb_stopped || usb_power) {
+        return;
+    }
+    if (battery_critical ? timer_elapsed32(wake_time) >= CRITICAL_AWAKE_MS : timer_elapsed32(idle_time) >= K686_IDLE_SLEEP_MS && last_input_activity_elapsed() >= K686_IDLE_SLEEP_MS) {
+        idle_sleep();
+    }
+}
+
 /* In USB suspend at OFF (usb_sleep()): the switch position counts as in housekeeping_task_kb(), and a new position that
  * has counted ends the sleep, so that housekeeping_task_kb() selects its mode at once. A key press that woke the MCU
  * ends it too. */
@@ -531,6 +632,9 @@ void housekeeping_task_kb(void) {
             usb_power   = level;
             power_count = 0;
             radio_set_usb_power(level);
+            if (!level) {
+                idle_time = timer_read32();
+            }
         }
         gpio_write_pin(PORT7_6, !usb_power);
 
@@ -543,6 +647,7 @@ void housekeeping_task_kb(void) {
         battery_check();
         battery_led_task();
         light_task();
+        idle_task();
     }
     redragon_task();
     radio_task();

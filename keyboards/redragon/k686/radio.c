@@ -17,6 +17,7 @@
 #include "radio.h"
 #include "mcs51_isr.h"
 #include "timer.h"
+#include "wait.h"
 
 /* P0.2 in P0CR */
 #define REQUEST_BIT 0x04
@@ -47,6 +48,7 @@ _Static_assert(BITMAP + BITMAP_LEN == KEYBOARD_FRAME, "KEYBOARD_FRAME: the bitma
 #define CMD_STATUS 0x06
 #define CMD_NAME 0x09
 #define CMD_SLEEP 0x0B
+#define CMD_SLEEP_LINKED 0x0C
 #define CMD_BATTERY 0x0D
 #define CMD_OFF 0x0E
 #define CMD_ACK3 0xF0
@@ -68,6 +70,11 @@ _Static_assert(BITMAP + BITMAP_LEN == KEYBOARD_FRAME, "KEYBOARD_FRAME: the bitma
 #define GUARD_ROLLOVER_MS 100
 #define GUARD_ROUNDS 3
 #define RESET_REPLY_MS 200
+/* Stock firmware sleep/wake timings: before idle sleep, wait about 154 ms after releasing keys, then send
+ * `01 0C 08 07 00` and `01 0B 00` in link state 3, or `01 0B 01` in other states, waiting about 13 ms after each
+ * frame. On wake, drive P0.2 low and wait about 13 ms. */
+#define SLEEP_RELEASE_MS 154
+#define SLEEP_FRAME_MS 13
 
 /*
  * The battery percent on battery, as in the stock firmware: (value - 715) * 10 / 22, limited to 0-100, so 935 is
@@ -104,6 +111,7 @@ __xdata uint8_t  radio_host_leds;
 __xdata uint8_t  radio_link;
 __xdata uint16_t radio_battery = BATTERY_START;
 __xdata uint8_t  radio_percent = RADIO_NO_PERCENT;
+__xdata bool     radio_type8;
 
 /* Status replies until the next computation of the percent; computations in a row with a result below the percent;
  * the next result replaces the percent */
@@ -415,6 +423,7 @@ static void parse(const __xdata uint8_t *f, uint8_t n) {
         percent_restart();
     } else if (type == 8) {
         ctrl |= CTRL_ACK8;
+        radio_type8 = true;
     }
 }
 
@@ -739,6 +748,57 @@ void radio_reset_bonds(void) {
         tx_check_timeout();
         end_frame();
     }
+}
+
+/* Wait up to RADIO_TX_TIMEOUT_MS for the link to become free, send a short frame if it does, and then wait
+ * SLEEP_FRAME_MS. The stock firmware skips these frames if the link is busy. */
+static void send_sleep_frame(uint8_t cmd, uint8_t p1, uint8_t p2) {
+    uint16_t t = timer_read();
+
+    while ((tx_busy || !P4_7) && timer_elapsed(t) < RADIO_TX_TIMEOUT_MS) {
+        tx_check_timeout();
+        end_frame();
+    }
+    if (!tx_busy && P4_7) {
+        send_short(cmd, p1, p2);
+    }
+    t = timer_read();
+    while (timer_elapsed(t) < SLEEP_FRAME_MS) {
+        tx_check_timeout();
+        end_frame();
+    }
+}
+
+/* Any reports still queued after SLEEP_RELEASE_MS, along with any remaining release guard, are dropped (the stock
+ * firmware clears its queue when releasing keys). The sleep frames are chosen from the link state at entry. */
+void radio_sleep(void) {
+    uint16_t t      = timer_read();
+    uint8_t  linked = radio_link == 3;
+
+    while (timer_elapsed(t) < SLEEP_RELEASE_MS) {
+        radio_task();
+    }
+    queue_count = 0;
+    pending     = 0;
+    guard_step  = 0;
+    if (linked) {
+        send_sleep_frame(CMD_SLEEP_LINKED, 0x08, 0x07);
+    }
+    send_sleep_frame(CMD_SLEEP, !linked, 0);
+    IEN1 &= ~bES0;
+}
+
+/* Any frame the radio was sending when the EUART interrupt was disabled is discarded. P0.2 stays low until the next
+ * frame's TX interrupt releases it in radio_isr(). */
+void radio_wake(void) {
+    radio_rx_len = 0;
+    TI           = 0;
+    RI           = 0;
+    SCON &= 0x1F;
+    IEN1 |= bES0;
+    P0_2 = 0;
+    P0CR |= REQUEST_BIT;
+    wait_ms(SLEEP_FRAME_MS);
 }
 
 /* At either change the percent is cleared, and after USB power ends the first result comes PERCENT_REPLIES replies
