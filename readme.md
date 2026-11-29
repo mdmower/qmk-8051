@@ -1,6 +1,6 @@
 # QMK for 8051 Keyboards
 
-This is an unofficial fork of [QMK](https://github.com/qmk/qmk_firmware) targeting keyboards built around 8051 microcontrollers, compiled with [SDCC](https://sdcc.sourceforge.net/). It currently supports wired Redragon keyboards using Evision MCUs from the WCH CH555 family (VS11K28A and VS11K33A) or the Sinowealth SH68F90A.
+This is an unofficial fork of [QMK](https://github.com/qmk/qmk_firmware) targeting keyboards built around 8051 microcontrollers, compiled with [SDCC](https://sdcc.sourceforge.net/). It currently supports Redragon keyboards using Evision MCUs from the WCH CH555 family (VS11K28A and VS11K33A) or the Sinowealth SH68F90A, including 2.4 GHz and Bluetooth modes on wireless models.
 
 _Use this software at your own risk. Flashing custom firmware can render your hardware inoperable if interrupted or used on an incompatible device._
 
@@ -14,8 +14,9 @@ _Use this software at your own risk. Flashing custom firmware can render your ha
 | [Redragon K582RGB](keyboards/redragon/k582/)   | `redragon/k582` | Evision VS11K28A    | `320f:5000`  | `5244:0582` | Tested on Linux and Windows 11 |
 | [Redragon K589RGB](keyboards/redragon/k589/)   | `redragon/k589` | Evision VS11K28A    | `320f:5000`  | `5244:0589` | Untested                       |
 | [Redragon K668](keyboards/redragon/k668/)      | `redragon/k668` | Sinowealth SH68F90A | `258a:0049`  | `5244:0668` | Tested on Linux and Windows 11 |
+| [Redragon K686](keyboards/redragon/k686/)      | `redragon/k686` | Sinowealth SH68F90A | `258a:010c`  | `5244:0686` | Tested on Linux and Windows 11 |
 
-Many Redragon keyboards have multiple hardware revisions (such as wireless variants or boards using Sonix ARM MCUs). **Only wired keyboards whose stock USB VID:PID matches the table above are supported.** See each keyboard's directory for board-specific keymaps, shortcuts, and hardware notes.
+Many Redragon keyboards have multiple hardware revisions (such as wireless variants or boards using Sonix ARM MCUs). **Only keyboards whose stock USB VID:PID matches the table above are supported.** See each keyboard's directory for board-specific keymaps, shortcuts, and hardware notes.
 
 ## Prerequisites
 
@@ -61,7 +62,9 @@ python -I util/evision_flash.py extract k580_stock.bin k580_stock_app.bin
 
 Keep both `k580_stock.bin` (the full 64 KB dump including the bootloader) and `k580_stock_app.bin` (the application image used to restore stock firmware). Note that `0xF400–0xFBFF` in the WCH factory bootloader area reads as zeros on some units; this is normal and does not affect restoring stock firmware.
 
-#### SH68F90A keyboards (`k668`)
+#### SH68F90A keyboards (`k668`, `k686`)
+
+On wireless models, set the switch to wired mode (labeled OFF on some models) before backing up, flashing, or restoring firmware; both stock firmware and QMK disable USB in wireless modes.
 
 Check that the keyboard is detected (`status` reports `stock firmware`, `ISP bootloader`, or `QMK`) and back up the full 64 KB flash:
 
@@ -174,7 +177,7 @@ In VIA builds, mapping `EE_CLR` to a key also requires holding **Ctrl** when pre
 Every supported keyboard includes a `default` keymap and a `via` keymap with the same base layout, `Fn` layer, and lighting controls:
 
 - **`default`:** Keymap changes require editing the source code, rebuilding, and reflashing.
-- **`via`:** Allows live remapping of 3 layers and macros (~1.2–1.4 KB macro space) in a WebHID-supported browser such as Chrome or Chromium. Layers 0 and 1 start as the default keymap, and layer 2 starts with transparent keys.
+- **`via`:** Allows live remapping of 3 or 4 layers and macros (~1–1.4 KB macro space) in a WebHID-supported browser such as Chrome or Chromium. Layers start as the `default` keymap, with an extra transparent layer when `default` has only 2 layers.
 
 To configure your keyboard in VIA:
 
@@ -195,7 +198,7 @@ How settings are stored—and what survives a firmware reflash—depends on the 
 | QMK settings (`eeconfig`)            | RAM only (lost on power-off) | Code flash (erased on flash) | Code flash (erased on flash) |
 | VIA keymaps and macros               | N/A                          | Code flash (erased on flash) | Code flash (erased on flash) |
 
-- **Code flash store:** QMK's two-slot EEPROM store in code flash (~2 KB in `via` and `macro` keymaps; 496 bytes in the K668 `default` keymap) saves changes 2 seconds after the last edit (the LEDs blink briefly on CH555 boards when saving). The build checks that application code does not overlap the store. Old settings are erased only after the new copy is fully written, so power loss during a save preserves the previous state.
+- **Code flash store:** QMK's two-slot EEPROM store in code flash (~2 KB in `via` and `macro` keymaps; 496 bytes in the SH68F90A `default` keymaps) saves changes 2 seconds after the last edit (the LEDs blink briefly on CH555 boards when saving). The build checks that application code does not overlap the store. Old settings are erased only after the new copy is fully written, so power loss during a save preserves the previous state.
 - **Saving layouts before reflashing:** Flashing a new firmware image erases the entire application region in code flash, resetting any VIA customizations or macros stored there. Always export your VIA layout in [usevia.app](https://usevia.app) before flashing a new build, then import it afterward.
 - **Backing up code flash settings on SH68F90A:** Because SH68F90A keyboards also store lighting and Win Lock settings in code flash, you can carry them over when reflashing the **same keymap**: wait 2 seconds after your last change so it is saved, back up the running QMK flash (`python -I util/sinowealth_flash.py backup k668_qmk.bin --send`), and pass `--settings k668_qmk.bin` to `sinowealth_flash.py flash`. The backup and the new image must be for the same keymap—using a backup from a different keymap can leave multiple stores in flash or overlap application code. (Note that QMK's VIA code still resets dynamic keymaps and macros if the firmware build date changes, so use VIA's own save/load feature for layouts.)
 
@@ -251,8 +254,8 @@ Keyboards with side RGB strips (the [K580](keyboards/redragon/k580/) and [K668](
 
 ## Known Limitations
 
-- **Disabled QMK features:** Several QMK features are disabled in `config.h` and `rules.mk` to fit 8051 flash and RAM constraints (for example, tap-hold and one-shot keys are disabled in the standard CH555 builds, though enabled in `via_isp` and on the SH68F90A). Enabling additional features may also require `#ifdef __SDCC` adaptations in QMK core files.
-- **Unsupported keycodes shown in VIA:** VIA displays keycodes for features that are compiled out of these builds (such as mouse keys, or tap-hold/one-shot keys on standard CH555 builds). Assigning them in VIA has no effect, except that when tap/one-shot support is disabled, `LT(layer, key)` and `MT(mod, key)` send only their basic keycode, `OSM(mod)` acts as a normal modifier, and `TT(layer)` acts as `TG(layer)`.
+- **Disabled QMK features:** Several QMK features are disabled in `config.h` and `rules.mk` to fit 8051 flash and RAM constraints. Enabling additional features may also require `#ifdef __SDCC` adaptations in QMK core files.
+- **Unsupported keycodes shown in VIA:** VIA displays keycodes for features that are compiled out of these builds (such as mouse keys, or tap-hold and one-shot keys where disabled). Assigning them in VIA has no effect, except that when tap/one-shot support is disabled, `LT(layer, key)` and `MT(mod, key)` send only their basic keycode, `OSM(mod)` acts as a normal modifier, and `TT(layer)` acts as `TG(layer)`.
 - **No QMK `rgb_matrix`:** QMK's `rgb_matrix` subsystem does not compile under SDCC. Keyboards use dedicated 8051 lighting drivers instead.
 - **OS support for scripts:** `evision_dump.py`, `evision_flash.py`, and `sinowealth_flash.py` support Linux and Windows only. `wch_isp.py` and `evision_wch_switch.py` support Linux only.
 
