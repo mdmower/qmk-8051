@@ -11,7 +11,6 @@ The replies do not have data checksums, so the range is read twice. The output f
 identical.
 
 Read-only:
-  * Dry run by default: nothing is sent without --send.
   * Sends only command 0x10 (read) and refuses any report that matches the bootloader-entry pattern
     (bytes 1-3 = EE EE 00).
   * Opens only the vendor collection of 320f:5000 on USB interface 1 and refuses when more than one keyboard
@@ -20,8 +19,8 @@ Read-only:
 Linux (hidraw and sysfs) and Windows (hid.dll and SetupAPI, in hid_win.py). Python standard library only.
 
 Usage:
-  python3 -I util/evision_dump.py --out full64k.bin [--send]
-  python3 -I util/evision_dump.py --start 0x2800 --end 0xEFC0 --out readback.bin [--send]
+  python3 -I util/evision_dump.py --out full64k.bin
+  python3 -I util/evision_dump.py --start 0x2800 --end 0xEFC0 --out readback.bin
 """
 import sys, os, glob, argparse, hashlib, select, importlib.util
 
@@ -130,7 +129,6 @@ def main():
     ap.add_argument("--start", default="0x0000", help="first address (default 0x0000)")
     ap.add_argument("--end", default="0x10000", help="end address, exclusive (default 0x10000)")
     ap.add_argument("--chunk", default="0x30", help="bytes per read (<= 0x36)")
-    ap.add_argument("--send", action="store_true", help="read from the keyboard (default: dry-run)")
     a = ap.parse_args()
     start, end, chunk = int(a.start, 0), int(a.end, 0), int(a.chunk, 0)
     if not (0 <= start < end <= 0x10000):
@@ -141,8 +139,6 @@ def main():
     print("device : %04x:%04x  node %s (interface 1, %s)" % (VID, PID, node, port))
     print("read   : 0x%04x-0x%04x (%d bytes) twice, in 0x%02x-byte reads, command 0x10 (read-only)"
           % (start, end - 1, end - start, chunk))
-    if not a.send:
-        print("\nDRY-RUN. Nothing sent. Re-run with --send to read."); return
     fd = open_node(node)
     reads = []
     try:

@@ -21,7 +21,6 @@ Bootloader commands (SET_FEATURE, report ID 5, 6 bytes: 05 cmd lo hi 00 00) and 
   5A        reboot (a watchdog reset)
 
 Safety:
-  * Dry run by default: nothing is sent without --send.
   * Never writes the bootloader: only 30 pages from 0x0000 (0x0000-0xEFFF) are written, and the bootloader itself does
     not write above 0xEFFF.
   * Image checks: an LJMP at 0x0000 to an address below 0xEFFB, zeros at 0xEFFB-0xEFFF, 0xA5 at the seven reserved
@@ -49,9 +48,9 @@ util/udev/70-sinowealth-isp.rules.
 Usage:
   python3 -I util/sinowealth_flash.py status                         # current keyboard mode
   python3 -I util/sinowealth_flash.py check IMAGE                    # validate an image (no device access)
-  python3 -I util/sinowealth_flash.py backup OUT.bin [--send]        # read the 64 KB flash twice, save if equal
-  python3 -I util/sinowealth_flash.py flash IMAGE [--send]           # erase, write, verify, enable, reboot
-  python3 -I util/sinowealth_flash.py flash IMAGE --settings BACKUP [--send]
+  python3 -I util/sinowealth_flash.py backup OUT.bin                 # read the 64 KB flash twice, save if equal
+  python3 -I util/sinowealth_flash.py flash IMAGE                    # erase, write, verify, enable, reboot
+  python3 -I util/sinowealth_flash.py flash IMAGE --settings BACKUP
       # flash and restore settings from a backup
 IMAGE is Intel HEX (.hex, as qmk compile writes it) or binary: the firmware region (at most 61,440 B) or a full 64 KB
 backup, of which only the firmware region is written.
@@ -620,8 +619,6 @@ def do_flash(a):
           "pages, compare\n          -> 55 enable, 5A reboot (only if identical) -> %s"
           % ("" if b.isp else "05 75 (ISP mode) -> ", FW_PAGES, FW_PAGES,
              " or ".join("%04x:%04x" % i for i in ids)))
-    if not a.send:
-        print("\nDRY-RUN. Nothing sent. Re-run with --send to flash."); return
     was_isp = b.isp
     if not b.isp:
         b = enter_isp(b)
@@ -682,8 +679,6 @@ def do_backup(a):
           "identical" % ("" if b.isp else "05 75 (ISP mode) -> ", FLASH_PAGES,
                          " (skipped: --no-reboot)" if a.no_reboot else "", a.out))
     print("          (55 programs 02 at 0x%04X only if it is not there; on a board whose firmware runs it is)" % MARKER)
-    if not a.send:
-        print("\nDRY-RUN. Nothing sent. Re-run with --send to read."); return
     try:                                                 # before anything is sent, so the reads cannot be lost
         out = open(a.out, "xb")
     except OSError as e:
@@ -743,13 +738,13 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("status"); p.set_defaults(fn=do_status)
     p = sub.add_parser("check"); p.add_argument("image"); p.set_defaults(fn=do_check)
-    p = sub.add_parser("backup"); p.add_argument("out"); p.add_argument("--send", action="store_true")
+    p = sub.add_parser("backup"); p.add_argument("out")
     p.add_argument("--from-isp", action="store_true",
                    help="the board's firmware put it into ISP mode (Fn+Esc, Esc held at plug-in); never after a "
                         "failed flash")
     p.add_argument("--no-reboot", action="store_true", help="leave the board in ISP mode after the reads")
     p.set_defaults(fn=do_backup)
-    p = sub.add_parser("flash"); p.add_argument("image"); p.add_argument("--send", action="store_true")
+    p = sub.add_parser("flash"); p.add_argument("image")
     p.add_argument("--expect", type=usb_id,
                    help="VID:PID the flashed firmware enumerates as (default: %s)"
                         % " or ".join("%04x:%04x" % i for i in APP_IDS))

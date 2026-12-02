@@ -36,11 +36,11 @@ The build validates the output image with `util/wch_isp.py check`. The flash scr
 
 ## 2. Switch from the Evision Bootloader to WCH ISP
 
-While the keyboard is running its **stock firmware**, run `util/evision_wch_switch.py` (omit `--send` first to preview the steps):
+While the keyboard is running its **stock firmware**, run `util/evision_wch_switch.py`:
 
 ```sh
 # Replace k580 and 5244:0580 with your keyboard's name and QMK USB ID
-python3 -I util/evision_wch_switch.py redragon_k580_via_isp.bin k580_full.bin --expect 5244:0580 --send
+python3 -I util/evision_wch_switch.py redragon_k580_via_isp.bin k580_full.bin --expect 5244:0580
 ```
 
 The script performs four steps automatically:
@@ -57,7 +57,7 @@ If any step is interrupted, re-run the exact same command. As long as `k580_full
 Once running a `wch-isp` build, pressing **Fn+Esc** (or holding **Esc** while plugging in the keyboard) enters the WCH bootloader (`4348:55e0`) directly. Flash updated builds with `qmk flash` or `util/wch_isp.py`:
 
 ```sh
-python3 -I util/wch_isp.py flash redragon_k580_via_isp.bin --expect 5244:0580 --poll --send
+python3 -I util/wch_isp.py flash redragon_k580_via_isp.bin --expect 5244:0580 --poll
 ```
 
 With `--poll`, you can start the command first and then press **Fn+Esc**. If a flash is interrupted after the erase step, the first page of flash remains erased (`00 00`), causing the chip to boot straight into the WCH bootloader on every plug-in until a flash succeeds.
@@ -67,7 +67,7 @@ With `--poll`, you can start the command first and then press **Fn+Esc**. If a f
 To return to the original Evision bootloader and stock firmware, enter the WCH bootloader (**Fn+Esc**) and flash the full 64 KB dump created during step 2:
 
 ```sh
-python3 -I util/wch_isp.py flash k580_full.bin --expect 320f:5000 --send
+python3 -I util/wch_isp.py flash k580_full.bin --expect 320f:5000
 ```
 
 This restores `0x0000–0xEFFF` (the Evision bootloader, the boot marker at `0x27C0`, and the stock firmware). Data flash (`0xF000–0xF3FF`) is not touched; press **Fn+Ctrl+Backspace** in QMK before restoring if you want to clear QMK's saved lighting settings first.

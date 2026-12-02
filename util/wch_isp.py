@@ -15,14 +15,13 @@ case, a flash that stopped halfway can be repeated: plug the keyboard in again a
 
   python3 -I util/wch_isp.py status                          # the 4348:55e0 devices that are connected
   python3 -I util/wch_isp.py check IMAGE                     # the image checks alone, no device needed
-  python3 -I util/wch_isp.py flash IMAGE [--poll] [--send]   # erase, write, verify, then start the firmware
+  python3 -I util/wch_isp.py flash IMAGE [--poll]            # erase, write, verify, then start the firmware
   python3 -I util/wch_isp.py verify FILE                     # compare FILE with the flash; writes nothing
   python3 -I util/wch_isp.py config                          # the chip's UID and bootloader version
 
-IMAGE is a firmware image linked at 0x0000 and is at most 0xF000 bytes long, or a full 64 KB dump of the chip, of
-which 0x0000-0xEFFF is written back. Without --send, a flash is a dry run that prints what it would do. With --poll,
-the script waits up to 15 s for the bootloader, so you can start the command and then restart the keyboard to the WCH
-bootloader.
+IMAGE is a firmware image linked at 0x0000 and is at most 0xF000 bytes long, or a full 64 KB dump of the chip, of which
+0x0000-0xEFFF is written back. With --poll, the script waits up to 15 s for the bootloader, so you can start the command
+and then restart the keyboard to the WCH bootloader.
 
 A flash erases 0x0000-0xEFFF, writes and verifies the image from its second page on, then writes and verifies the
 first page, and resets the chip. The first page comes last so that the bootloader keeps starting at power-up until the
@@ -413,9 +412,6 @@ def do_flash(a):
           "          A4 erase 0x0000-0x%04X, A5/A6 0x%04X-0x%04X, A5/A6 0x0000-0x%04X, A2 reset, wait for %s"
           % (CODE_SIZE - 1, PAGE, len(data) - 1, PAGE - 1, names))
     print("          The bootloader does not say which keyboard it is in: make sure the image is for this board.")
-    if not a.send:
-        print("\nDRY RUN. Nothing sent. Run again with --send to flash.")
-        return
     isp = open_isp(a.poll)
     erased = False
     state = {"page0": False}
@@ -540,7 +536,7 @@ def main():
     p = sub.add_parser("check"); p.add_argument("image")
     p.add_argument("--force", action="store_true", help="accept an image that fails the checks")
     p.set_defaults(fn=do_check)
-    p = sub.add_parser("flash"); p.add_argument("image"); p.add_argument("--send", action="store_true")
+    p = sub.add_parser("flash"); p.add_argument("image")
     p.add_argument("--poll", action="store_true", help="wait up to %d s for the bootloader" % POLL_TIMEOUT)
     p.add_argument("--force", action="store_true", help="flash an image that fails the checks")
     p.add_argument("--expect", type=usb_id, help="VID:PID to wait for after the reset (default: any device at "

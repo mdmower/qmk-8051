@@ -15,14 +15,13 @@ fails:
   4. wch_isp.py flashes IMAGE through the WCH bootloader. IMAGE must be built with BOOTLOADER = wch-isp. On some
      keyboards, you may be asked to re-plug the USB cable; the script says when.
 
-  python3 -I util/evision_wch_switch.py IMAGE DUMP [--expect VID:PID] [--send]
+  python3 -I util/evision_wch_switch.py IMAGE DUMP [--expect VID:PID]
 
-Without --send, the script only reports the keyboard's state and the commands it would run. If a step fails, run the
-same command again: the script checks whether the keyboard is in the stock firmware, in the Evision bootloader, or in
-the WCH bootloader, and continues from there so long as DUMP exists from an earlier run. The script never overwrites a
-DUMP that exists. While the keyboard still runs the stock firmware, the script reads the flash again and continues
-only if the two dumps are identical in 0x0000-0xEFFF, the range that a restore writes. It refuses a DUMP that is not
-64 KB, has no boot marker at 0x27C0, or does not contain the Evision bootloader.
+If a step fails, run the same command again: the script checks whether the keyboard is in the stock firmware, in the
+Evision bootloader, or in the WCH bootloader, and continues from there so long as DUMP exists from an earlier run. The
+script never overwrites a DUMP that exists. While the keyboard still runs the stock firmware, the script reads the flash
+again and continues only if the two dumps are identical in 0x0000-0xEFFF, the range that a restore writes. It refuses a
+DUMP that is not 64 KB, has no boot marker at 0x27C0, or does not contain the Evision bootloader.
 
 Later flashes do not need this script. Fn+Esc, or Esc held while plugging in, starts the WCH bootloader, and
 wch_isp.py flash writes the next image. To return to the Evision bootloader and the stock firmware, flash DUMP with
@@ -147,7 +146,6 @@ def main():
     ap.add_argument("image", help="QMK image built with BOOTLOADER = wch-isp")
     ap.add_argument("dump", help="file for the 64 KB dump of the keyboard's flash")
     ap.add_argument("--expect", type=usb_id, help="VID:PID that QMK enumerates as, passed on to wch_isp.py")
-    ap.add_argument("--send", action="store_true")
     a = ap.parse_args()
 
     if os.path.exists(a.image) and os.path.getsize(a.image) == FLASH_SIZE:
@@ -180,10 +178,10 @@ def main():
                                          prefix=os.path.basename(a.dump) + ".", suffix=".new")
             os.close(fd)
             temp = fresh
-            steps.append((tool("evision_dump.py", "--out", fresh, "--send"), lambda: compare_dump(fresh, a.dump)))
+            steps.append((tool("evision_dump.py", "--out", fresh), lambda: compare_dump(fresh, a.dump)))
         else:
-            steps.append((tool("evision_dump.py", "--out", a.dump, "--send"), lambda: accept_dump(a.dump)))
-        steps.append((tool("evision_flash.py", "enter", "--send"), None))
+            steps.append((tool("evision_dump.py", "--out", a.dump), lambda: accept_dump(a.dump)))
+        steps.append((tool("evision_flash.py", "enter"), None))
     else:
         bad = dump_problems(read_dump(a.dump)) if os.path.exists(a.dump) else ["the file does not exist"]
         if bad:
@@ -192,18 +190,13 @@ def main():
                              "that file." % (a.dump, "\n  ".join(bad)))
         print("dump    : %s holds the Evision bootloader and the boot marker" % a.dump)
     if state != WCH_ID:
-        steps.append((tool("evision_flash.py", "flash", STONE, "--expect", "4348:55e0", "--send"), None))
-    steps.append((tool("wch_isp.py", "flash", a.image, "--poll", "--send")
+        steps.append((tool("evision_flash.py", "flash", STONE, "--expect", "4348:55e0"), None))
+    steps.append((tool("wch_isp.py", "flash", a.image, "--poll")
                   + (["--expect", a.expect] if a.expect else []), None))
 
     print("steps   :")
     for cmd, _ in steps:
         print("  " + show(cmd))
-    if not a.send:
-        if temp:
-            os.remove(temp)
-        print("\nDRY RUN. Nothing sent. Run again with --send to switch.")
-        return
     for cmd, after in steps:
         if not run(cmd):
             if temp and os.path.exists(temp):

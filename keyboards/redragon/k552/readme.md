@@ -13,7 +13,7 @@ Before flashing for the first time, follow the [Getting Started guide](../../../
 python -I util/mcs51_build.py redragon/k552
 
 # Flash QMK once in the Evision bootloader
-python -I util/evision_flash.py flash redragon_k552_default.bin --expect 5244:0552 --send
+python -I util/evision_flash.py flash redragon_k552_default.bin --expect 5244:0552
 ```
 
 ## Bootloader
@@ -22,7 +22,7 @@ Enter the Evision bootloader (`0c45:7687`) in one of three ways:
 
 - **Keymap shortcut:** Press **Fn+Esc** (`QK_BOOT`) while QMK is running
 - **Plug-in reset:** Hold **Esc** while plugging in the keyboard (QMK only)
-- **From stock firmware:** Run `python -I util/evision_flash.py enter --send`
+- **From stock firmware:** Run `python -I util/evision_flash.py enter`
 
 ## Keymaps and Lighting
 

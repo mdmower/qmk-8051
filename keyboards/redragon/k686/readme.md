@@ -13,14 +13,14 @@ Before flashing for the first time, follow the [Prerequisites](../../../readme.m
 python -I util/mcs51_build.py redragon/k686
 
 # Reboot into the ISP bootloader and flash QMK
-python -I util/sinowealth_flash.py flash redragon_k686_default.hex --expect 5244:0686 --send
+python -I util/sinowealth_flash.py flash redragon_k686_default.hex --expect 5244:0686
 ```
 
 ## Bootloader
 
 With the mode switch at **OFF**, enter the Sinowealth ISP bootloader (`0603:1020`) in one of three ways:
 
-- **Automatic via script:** Run `util/sinowealth_flash.py` with `backup --send` or `flash --send` (from stock firmware or QMK)
+- **Automatic via script:** Run `util/sinowealth_flash.py` with `backup` or `flash` (from stock firmware or QMK)
 - **Keymap shortcut:** Press **Fn+Esc** (`QK_BOOT`) while QMK is running
 - **Plug-in reset:** Hold **Esc** while you plug in the keyboard (QMK only)
 

@@ -13,7 +13,7 @@ Before flashing for the first time, follow the [Getting Started guide](../../../
 python -I util/mcs51_build.py redragon/k580
 
 # Flash QMK once in the Evision bootloader
-python -I util/evision_flash.py flash redragon_k580_default.bin --expect 5244:0580 --send
+python -I util/evision_flash.py flash redragon_k580_default.bin --expect 5244:0580
 ```
 
 ## Bootloader
@@ -22,7 +22,7 @@ Enter the Evision bootloader (`0c45:7687`) in one of three ways:
 
 - **Keymap shortcut:** Press **Fn+Esc** (`QK_BOOT`) while QMK is running
 - **Plug-in reset:** Hold **Esc** while plugging in the keyboard (QMK only)
-- **From stock firmware:** Run `python -I util/evision_flash.py enter --send`
+- **From stock firmware:** Run `python -I util/evision_flash.py enter`
 
 ## Keymaps
 
@@ -48,9 +48,9 @@ The `macro` keymap replicates the stock firmware's on-board macro recorder on **
 On-board macros are stored in the code flash EEPROM store, which is erased when flashing a new firmware image. So long as the new `macro` build uses the same store layout, you can back up your macros before entering the bootloader and restore them with `--settings`:
 
 ```sh
-python -I util/evision_flash.py backup-settings k580_macros.bin --send
+python -I util/evision_flash.py backup-settings k580_macros.bin
 # Enter bootloader (Fn+Esc), then flash with --settings:
-python -I util/evision_flash.py flash redragon_k580_macro.bin --settings k580_macros.bin --expect 5244:0580 --send
+python -I util/evision_flash.py flash redragon_k580_macro.bin --settings k580_macros.bin --expect 5244:0580
 ```
 
 ## Side Lighting Shortcuts

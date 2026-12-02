@@ -18,7 +18,6 @@ Bootloader commands (SET_FEATURE, report ID 0, 64 B, on interface 1; GET_FEATURE
   05 aa 55                          software reset (runs the app if the marker is present)
 
 Safety:
-  * Dry run by default: nothing is sent without --send.
   * Never addresses anything below 0x2800 (the bootloader enforces this too) and caps the image at 0x2800-0xEFBF
     (799 packets), the range erased by the bootloader. Writing beyond 0xEFBF would program unerased data flash, or the
     WCH factory bootloader, or wrap around to 0x0000.
@@ -36,11 +35,11 @@ Usage:
   python3 -I util/evision_flash.py extract FULL64K.bin OUT.bin        # cut the app region out of a full dump
   python3 -I util/evision_flash.py check IMAGE.bin                    # validate an app image (no device access)
   python3 -I util/evision_flash.py status                             # current keyboard mode
-  python3 -I util/evision_flash.py enter [--send]                     # app -> bootloader (commits to a flash)
-  python3 -I util/evision_flash.py flash IMAGE.bin [--poll] [--send]  # bootloader: erase, write, verify, reset
+  python3 -I util/evision_flash.py enter                              # app -> bootloader (commits to a flash)
+  python3 -I util/evision_flash.py flash IMAGE.bin [--poll]           # bootloader: erase, write, verify, reset
                                                                       #   (--settings FILE: restore a backup)
   python3 -I util/evision_flash.py verify DUMP.bin IMAGE.bin          # compare a read-back dump to an image
-  python3 -I util/evision_flash.py backup-settings OUT.bin [--send]   # QMK: save the code-flash EEPROM to a file
+  python3 -I util/evision_flash.py backup-settings OUT.bin            # QMK: save the code-flash EEPROM to a file
 
 backup-settings is used to read QMK's EEPROM (settings and macros, kept in code flash) for later restore. This feature
 is only available when REDRAGON_STORE_COMMANDS is enabled in a keymap. Two reads are performed and the output file is
@@ -396,8 +395,6 @@ def do_enter(a):
     print("effect : app erases the boot marker page 0x27C0 and resets into the OEM bootloader (%04x:%04x).\n"
           "         The keyboard will NOT type again, even after a replug, until a flash completes."
           % (BOOT_VID, BOOT_PID))
-    if not a.send:
-        print("\nDRY-RUN. Nothing sent. Re-run with --send to transmit."); return
     fd = open_node(node)
     try:
         write_report(fd, ENTER_REPORT)
@@ -419,8 +416,7 @@ def do_flash(a):
     if hit:
         print("device  : %04x:%04x  node %s (interface 1, %s)" % (BOOT_VID, BOOT_PID, hit[0], usb_port(hit[1])))
     elif a.poll:
-        print("device  : bootloader not present yet (mode=%s); with --send the tool waits up to %d s for it"
-              % (mode(), POLL_TIMEOUT))
+        print("device  : bootloader not present yet (mode=%s)" % mode())
     else:
         print("device  : bootloader NOT present (mode=%s); run 'enter' (stock), or press Fn+Esc or hold Esc at "
               "plug-in (QMK) first" % mode())
@@ -431,8 +427,6 @@ def do_flash(a):
           % begin[:10].hex(" "))
     print("          -> %d data packets (%.0f ms apart) -> %s -> 05 reset (only if status OK) -> %s"
           % (info["packets"], a.gap * 1000, finish[:12].hex(" "), names))
-    if not a.send:
-        print("\nDRY-RUN. Nothing sent. Re-run with --send to flash."); return
     if not hit and a.poll:
         print("waiting : up to %d s for the bootloader %04x:%04x; press Fn+Esc (QMK) ..."
               % (POLL_TIMEOUT, BOOT_VID, BOOT_PID), flush=True)
@@ -538,8 +532,6 @@ def do_backup_settings(a):
     print("device : %04x:%04x  node %s (raw HID, %s)" % (vid, pid, node, usb_port(dev)))
     print("plan   : store info (0x%02x), then the EEPROM in %d-byte reads (0x%02x), twice; nothing is written to "
           "the keyboard" % (STORE_INFO, STORE_CHUNK, STORE_READ))
-    if not a.send:
-        print("\nDRY-RUN. Nothing sent. Re-run with --send to read."); return
     fd = open_node(node)
     try:
         r = store_command(fd, bytes([STORE_INFO]) + bytes(RAW_LEN - 1))
@@ -623,8 +615,8 @@ def main():
     p = sub.add_parser("extract"); p.add_argument("full"); p.add_argument("out"); p.set_defaults(fn=do_extract)
     p = sub.add_parser("check"); p.add_argument("image"); p.set_defaults(fn=do_check)
     p = sub.add_parser("status"); p.set_defaults(fn=do_status)
-    p = sub.add_parser("enter"); p.add_argument("--send", action="store_true"); p.set_defaults(fn=do_enter)
-    p = sub.add_parser("flash"); p.add_argument("image"); p.add_argument("--send", action="store_true")
+    p = sub.add_parser("enter"); p.set_defaults(fn=do_enter)
+    p = sub.add_parser("flash"); p.add_argument("image")
     p.add_argument("--poll", action="store_true",
                    help="wait up to %d s for the bootloader to appear (start the command, then press Fn+Esc)"
                         % POLL_TIMEOUT)
@@ -638,7 +630,7 @@ def main():
                         % (APP_VID, APP_PID, " or ".join("%04x:%04x" % i for i in QMK_IDS)))
     p.set_defaults(fn=do_flash)
     p = sub.add_parser("verify"); p.add_argument("dump"); p.add_argument("image"); p.set_defaults(fn=do_verify)
-    p = sub.add_parser("backup-settings"); p.add_argument("out"); p.add_argument("--send", action="store_true")
+    p = sub.add_parser("backup-settings"); p.add_argument("out")
     p.set_defaults(fn=do_backup_settings)
     a = ap.parse_args()
     a.fn(a)

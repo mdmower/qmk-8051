@@ -40,8 +40,6 @@ Many Redragon keyboards have multiple hardware revisions (such as wireless varia
 
 Run all commands from the root of this repository. On Linux, use `python3` if `python` is not aliased to Python 3.
 
-The backup and flash scripts (`util/evision_dump.py`, `util/evision_flash.py`, and `util/sinowealth_flash.py`) run in **dry-run mode by default** and print what they would do without modifying the keyboard. Pass `--send` when you are ready to execute the operation.
-
 In the examples below, replace `k580` / `5244:0580` (for CH555 keyboards) or `k668` / `5244:0668` (for SH68F90A keyboards) with your keyboard's name and QMK USB ID from the [Supported Keyboards](#supported-keyboards) table.
 
 ### 1. Verify and Back Up Stock Firmware
@@ -54,7 +52,7 @@ Check that the keyboard is detected (`status` reports `app` for stock firmware, 
 
 ```sh
 python -I util/evision_flash.py status
-python -I util/evision_dump.py --out k580_stock.bin --send
+python -I util/evision_dump.py --out k580_stock.bin
 python -I util/evision_flash.py extract k580_stock.bin k580_stock_app.bin
 ```
 
@@ -70,7 +68,7 @@ Check that the keyboard is detected (`status` reports `stock firmware`, `ISP boo
 
 ```sh
 python -I util/sinowealth_flash.py status
-python -I util/sinowealth_flash.py backup k668_stock.bin --send
+python -I util/sinowealth_flash.py backup k668_stock.bin
 ```
 
 The script reboots the keyboard into the Sinowealth ISP bootloader, reads the flash twice, saves `k668_stock.bin` if both reads match, and restarts the stock firmware. No separate extract step is needed.
@@ -98,7 +96,7 @@ Several Redragon keyboards share the same stock and bootloader USB IDs, and the 
 If your keyboard is currently running **stock firmware**, reboot it into the Evision bootloader:
 
 ```sh
-python -I util/evision_flash.py enter --send
+python -I util/evision_flash.py enter
 ```
 
 If your keyboard is already running **QMK**, enter the bootloader by pressing **Fn+Esc** or by holding **Esc** while plugging in the keyboard. (Once in the Evision bootloader, the boot marker is erased and the keyboard stays in the bootloader—even across USB replugs—until a flash completes.)
@@ -106,7 +104,7 @@ If your keyboard is already running **QMK**, enter the bootloader by pressing **
 Flash the compiled image:
 
 ```sh
-python -I util/evision_flash.py flash redragon_k580_default.bin --expect 5244:0580 --send
+python -I util/evision_flash.py flash redragon_k580_default.bin --expect 5244:0580
 ```
 
 The script validates the image before erasing anything, writes only the application region (`0x2800–0xEFBF`) while leaving the bootloader untouched, and waits for the `--expect` USB ID to enumerate. You can also pass `--poll` (or run `qmk flash` with a local toolchain) so the script waits up to 15 seconds for you to press **Fn+Esc**. If a flash is interrupted, the keyboard stays in the bootloader and you can run the `flash` command again.
@@ -116,7 +114,7 @@ The script validates the image before erasing anything, writes only the applicat
 The same command flashes QMK whether the keyboard is currently running stock firmware or QMK:
 
 ```sh
-python -I util/sinowealth_flash.py flash redragon_k668_default.hex --expect 5244:0668 --send
+python -I util/sinowealth_flash.py flash redragon_k668_default.hex --expect 5244:0668
 ```
 
 The script reboots the keyboard into the ISP bootloader if needed, verifies the bootloader, erases and writes the application region (`0x0000–0xEFFF`), reads the flash back to verify the write, and restarts the keyboard. If a flash fails after the erase step, the keyboard remains in the ISP bootloader across replugs so you can re-run the command.
@@ -128,20 +126,20 @@ The script reboots the keyboard into the ISP bootloader if needed, verifies the 
 Enter the bootloader (**Fn+Esc** in QMK) and flash the extracted stock application image from Step 1:
 
 ```sh
-python -I util/evision_flash.py flash k580_stock_app.bin --send
+python -I util/evision_flash.py flash k580_stock_app.bin
 ```
 
 For safety, `evision_flash.py` only flashes images that either contain the known stock bootloader-entry sequence or start with QMK's hold-Esc bootloader check. If your stock backup is rejected as unrecognized, add the hold-Esc check to it first and flash the modified file:
 
 ```sh
 python -I util/evision_oem_image.py stock k580_stock_app.bin k580_stock_esc.bin
-python -I util/evision_flash.py flash k580_stock_esc.bin --send
+python -I util/evision_flash.py flash k580_stock_esc.bin
 ```
 
 To verify the restored firmware against your backup once stock firmware is running:
 
 ```sh
-python -I util/evision_dump.py --start 0x2800 --end 0xEFC0 --out readback.bin --send
+python -I util/evision_dump.py --start 0x2800 --end 0xEFC0 --out readback.bin
 python -I util/evision_flash.py verify readback.bin k580_stock_app.bin
 ```
 
@@ -152,7 +150,7 @@ _Tip: QMK stores lighting settings in the CH555 data flash (`0xF000–0xF3FF`), 
 Flash the 64 KB backup file from Step 1:
 
 ```sh
-python -I util/sinowealth_flash.py flash k668_stock.bin --send
+python -I util/sinowealth_flash.py flash k668_stock.bin
 ```
 
 The script writes and verifies the firmware region (`0x0000–0xEFFF`) and restarts the stock firmware.
@@ -200,7 +198,7 @@ How settings are stored—and what survives a firmware reflash—depends on the 
 
 - **Code flash store:** QMK's two-slot EEPROM store in code flash (~2 KB in `via` and `macro` keymaps; 496 bytes in the SH68F90A `default` keymaps) saves changes 2 seconds after the last edit (the LEDs blink briefly on CH555 boards when saving). The build checks that application code does not overlap the store. Old settings are erased only after the new copy is fully written, so power loss during a save preserves the previous state.
 - **Saving layouts before reflashing:** Flashing a new firmware image erases the entire application region in code flash, resetting any VIA customizations or macros stored there. Always export your VIA layout in [usevia.app](https://usevia.app) before flashing a new build, then import it afterward.
-- **Backing up code flash settings on SH68F90A:** Because SH68F90A keyboards also store lighting and Win Lock settings in code flash, you can carry them over when reflashing the **same keymap**: wait 2 seconds after your last change so it is saved, back up the running QMK flash (`python -I util/sinowealth_flash.py backup k668_qmk.bin --send`), and pass `--settings k668_qmk.bin` to `sinowealth_flash.py flash`. The backup and the new image must be for the same keymap—using a backup from a different keymap can leave multiple stores in flash or overlap application code. (Note that QMK's VIA code still resets dynamic keymaps and macros if the firmware build date changes, so use VIA's own save/load feature for layouts.)
+- **Backing up code flash settings on SH68F90A:** Because SH68F90A keyboards also store lighting and Win Lock settings in code flash, you can carry them over when reflashing the **same keymap**: wait 2 seconds after your last change so it is saved, back up the running QMK flash (`python -I util/sinowealth_flash.py backup k668_qmk.bin`), and pass `--settings k668_qmk.bin` to `sinowealth_flash.py flash`. The backup and the new image must be for the same keymap—using a backup from a different keymap can leave multiple stores in flash or overlap application code. (Note that QMK's VIA code still resets dynamic keymaps and macros if the firmware build date changes, so use VIA's own save/load feature for layouts.)
 
 ### Lighting Controls and Modes
 
