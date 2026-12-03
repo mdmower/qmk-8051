@@ -4,7 +4,12 @@ this file in place of their sysfs and hidraw functions. The functions have the s
 These functions use SetupAPI, cfgmgr32, and hid.dll through ctypes from the Python standard library. Any user can open
 vendor and consumer HID collections without a driver or administrator rights.
 """
-import re, time, errno, collections
+import re, os, time, errno, collections, importlib.util
+
+_spec = importlib.util.spec_from_file_location(
+    "usb_win", os.path.join(os.path.dirname(os.path.abspath(__file__)), "usb_win.py"))
+_usb = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_usb)
 
 try:
     import ctypes
@@ -23,7 +28,6 @@ FILE_SHARE_READ_WRITE = 3
 OPEN_EXISTING = 3
 FILE_FLAG_OVERLAPPED = 0x40000000
 DIGCF_PRESENT, DIGCF_DEVICEINTERFACE = 0x02, 0x10
-CM_DRP_LOCATION_INFORMATION, CM_DRP_LOCATION_PATHS = 0x0E, 0x24
 IOCTL_HID_SET_FEATURE, IOCTL_HID_GET_FEATURE = 0xB0191, 0xB0192
 ERROR_IO_PENDING = 997
 WAIT_OBJECT_0 = 0
@@ -79,8 +83,6 @@ if CTYPES_ERROR is None:
     SetupDiDestroyDeviceInfoList = _fn(_setupapi, "SetupDiDestroyDeviceInfoList", W.BOOL, W.HANDLE)
     CM_Get_Parent = _fn(_cfgmgr, "CM_Get_Parent", W.DWORD, _P(W.DWORD), W.DWORD, W.ULONG)
     CM_Get_Device_IDW = _fn(_cfgmgr, "CM_Get_Device_IDW", W.DWORD, W.DWORD, W.LPWSTR, W.ULONG, W.ULONG)
-    CM_Get_DevNode_Registry_PropertyW = _fn(_cfgmgr, "CM_Get_DevNode_Registry_PropertyW", W.DWORD, W.DWORD,
-                                            W.ULONG, _P(W.ULONG), _VP, _P(W.ULONG), W.ULONG)
     CreateFileW = _fn(_kernel, "CreateFileW", W.HANDLE, W.LPCWSTR, W.DWORD, W.DWORD, _VP, W.DWORD, W.DWORD,
                       W.HANDLE)
     CloseHandle = _fn(_kernel, "CloseHandle", W.BOOL, W.HANDLE)
@@ -111,14 +113,6 @@ def _open(path, access, flags=0):
 def _devnode_id(devinst):
     buf = ctypes.create_unicode_buffer(512)
     return buf.value if CM_Get_Device_IDW(devinst, buf, len(buf), 0) == 0 else ""
-
-def _devnode_strings(devinst, prop):
-    """A string or string-list property of a device node ([] if it has none)."""
-    buf = ctypes.create_unicode_buffer(1024)
-    n = W.ULONG(ctypes.sizeof(buf))
-    if CM_Get_DevNode_Registry_PropertyW(devinst, prop, None, buf, ctypes.byref(n), 0) != 0:
-        return []
-    return [s for s in buf[:n.value // 2].split("\0") if s]
 
 def _usb_device(devinst):
     """The USB device above a HID collection: HID\\... -> USB\\VID_...&MI_01\\... -> USB\\VID_...\\...
@@ -177,8 +171,7 @@ def hid_collections(ids):
                 continue
             mi = re.search(r"&mi_([0-9a-f]{2})", path, re.I)
             devinst, inst = _usb_device(dinfo.DevInst)
-            location = (_devnode_strings(devinst, CM_DRP_LOCATION_PATHS)
-                        or _devnode_strings(devinst, CM_DRP_LOCATION_INFORMATION) or [inst])[0]
+            location = _usb.location(devinst, inst)
             tail = inst.split("\\")[-1]             # the serial, or an ID that Windows made (contains "&")
             hits.append(Collection(path, int(mi.group(1), 16) if mi else None, caps.UsagePage,
                                    caps.FeatureReportByteLength,
@@ -231,13 +224,14 @@ def usb_devices(vid, pid):
     return sorted(devs.values())
 
 def wait_usb_at(dev, ids, timeout):
-    """Wait until a USB device with one of the (vid, pid) ids is at the location of dev. A reset board enumerates
-    again at the same port, so another board with the same ID does not count. Return the id."""
+    """Wait up to timeout seconds for a USB device with a (vid, pid) in ids to appear at dev's port, including
+    non-HID devices such as the WCH bootloader. Matching by port ensures a different board with the same ID is
+    ignored. Returns (vid, pid), or None on timeout."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        for _, _, d in _collections(set(ids)):
-            if d.location == dev.location:
-                return d.vid, d.pid
+        for vid, pid, location, _ in _usb.usb_devices(set(ids)):
+            if location == dev.location:
+                return vid, pid
         time.sleep(0.25)
     return None
 

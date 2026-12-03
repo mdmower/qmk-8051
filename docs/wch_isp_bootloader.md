@@ -6,18 +6,27 @@ CH555-family microcontrollers (Evision VS11K28A and VS11K33A) include a factory 
 
 Before switching bootloaders, consider the following limitations:
 
-- **Linux only:** `util/wch_isp.py` and `util/evision_wch_switch.py` communicate with the WCH bootloader over Linux `usbfs` and do not run on Windows or macOS.
+- **Linux and Windows only:** macOS is not supported. On Windows, the WCH bootloader is not a HID device, so `util/wch_isp.py` and `util/evision_wch_switch.py` require a one-time WinUSB driver installation with administrator privileges (see below).
 - **Overwrites the stock Evision bootloader:** Flashing an image linked at `0x0000` erases the Evision bootloader at `0x0000–0x27FF`. Restoring the stock bootloader and firmware requires the full 64 KB flash dump saved before switching.
 - **Requires a USB replug on every flash on the K580RGB:** On the K580RGB's VS11K33A chip, the WCH bootloader cannot read flash (for verification) when entered via a software jump. On every flash, `util/wch_isp.py` erases the flash, prompts you to unplug and reconnect the keyboard so it boots directly into the WCH bootloader, and then writes and verifies the image. (On the K582RGB's VS11K28A, flashing completes in a single session without replugging.)
 - **Tested hardware:** Switching to the WCH bootloader and restoring stock firmware have been tested on the K580RGB and K582RGB.
 - **Second keyboard required:** Keep a spare keyboard plugged in, as your target keyboard cannot type while in the bootloader.
 
-Install the WCH ISP udev rule before running the scripts:
+Before running the scripts:
 
-```sh
-sudo cp util/udev/70-wch-isp.rules /etc/udev/rules.d/
-sudo udevadm control --reload && sudo udevadm trigger
-```
+- **Linux:** Install the WCH ISP udev rule:
+    ```sh
+    sudo cp util/udev/70-wch-isp.rules /etc/udev/rules.d/
+    sudo udevadm control --reload && sudo udevadm trigger
+    ```
+- **Windows:** Windows does not have a built-in driver for the WCH bootloader (`4348:55e0`). Install the WinUSB driver using one of the two options below; both require administrator privileges.
+    - **[qmk_driver_installer](https://github.com/qmk/qmk_driver_installer/releases)** (last released in 2017): Can be run even before the keyboard is at the bootloader. Download `qmk_driver_installer.exe` and run the command below (replacing `path\to`) from the repository root in an administrator PowerShell window. This installs or replaces drivers for all 15 bootloaders listed in `util/drivers.txt`, not just the WCH bootloader.
+        ```powershell
+        & "path\to\qmk_driver_installer.exe" --all --force util\drivers.txt
+        ```
+    - **[Zadig](https://zadig.akeo.ie/)**: This option requires the keyboard to already be at the WCH bootloader. Open Zadig and select **Options → List All Devices**. Find the device with USB ID `4348 55E0` (the bootloader has no product string, so identify it by USB ID), select **WinUSB**, and click **Install Driver**.
+
+      During the initial switch (section 2), the keyboard first enters the WCH bootloader at step 3; if the script stops at step 4 because the driver is missing, leave the keyboard in the bootloader, install the driver, and re-run the same command.
 
 ## 1. Build a WCH ISP Firmware Image
 

@@ -28,7 +28,7 @@ Many Redragon keyboards have multiple hardware revisions (such as wireless varia
         sudo cp util/udev/70-sinowealth-isp.rules /etc/udev/rules.d/
         sudo udevadm control --reload && sudo udevadm trigger
         ```
-    - **Windows:** Install Python from [python.org](https://www.python.org/downloads/windows/) or the Microsoft Store. No additional drivers are needed. Windows Smart App Control can block unsigned Python builds (such as those installed via `uv`) from loading required DLLs. Close any running Redragon software before backing up or flashing, and run commands in PowerShell.
+    - **Windows:** Install Python from [python.org](https://www.python.org/downloads/windows/) or the Microsoft Store. No additional drivers are needed for the Evision or Sinowealth bootloaders. The WCH ISP bootloader (used by the `via_isp` keymap) requires the WinUSB driver; see [WCH ISP Bootloader](docs/wch_isp_bootloader.md). Windows Smart App Control can block unsigned Python builds (such as those installed via `uv`) from loading required DLLs. Close any running Redragon software before backing up or flashing, and run commands in PowerShell.
 - **Docker** (or Docker Desktop on Windows) to build firmware in a container without installing compiler tools locally, or a [local SDCC + QMK toolchain](#building-with-a-local-toolchain).
 - **The `lib/lufa` git submodule:** Clone this repository with `--recurse-submodules`, or initialize the submodule in an existing clone:
     ```sh
@@ -184,7 +184,7 @@ To configure your keyboard in VIA:
 3. In the **Design** tab, load `keyboards/redragon/<kb>/keymaps/via/redragon_<kb>_via.json`.
 4. In the **Configure** tab, authorize your keyboard.
 
-CH555 keyboards also include a `via_isp` keymap (`BOOTLOADER = wch-isp`) that reclaims 10 KB of flash to enable tap-hold keys, one-shot keys, Grave Escape, Space Cadet, and Magic keycodes. Using `via_isp` requires replacing the stock Evision bootloader on Linux; see [WCH ISP Bootloader](docs/wch_isp_bootloader.md) for trade-offs and instructions.
+CH555 keyboards also include a `via_isp` keymap (`BOOTLOADER = wch-isp`) that reclaims 10 KB of flash to enable tap-hold keys, one-shot keys, Grave Escape, Space Cadet, and Magic keycodes. Using `via_isp` requires replacing the stock Evision bootloader; see [WCH ISP Bootloader](docs/wch_isp_bootloader.md) for trade-offs and instructions.
 
 ### Settings Persistence
 
@@ -255,7 +255,7 @@ Keyboards with side RGB strips (the [K580](keyboards/redragon/k580/) and [K668](
 - **Disabled QMK features:** Several QMK features are disabled in `config.h` and `rules.mk` to fit 8051 flash and RAM constraints. Enabling additional features may also require `#ifdef __SDCC` adaptations in QMK core files.
 - **Unsupported keycodes shown in VIA:** VIA displays keycodes for features that are compiled out of these builds (such as mouse keys, or tap-hold and one-shot keys where disabled). Assigning them in VIA has no effect, except that when tap/one-shot support is disabled, `LT(layer, key)` and `MT(mod, key)` send only their basic keycode, `OSM(mod)` acts as a normal modifier, and `TT(layer)` acts as `TG(layer)`.
 - **No QMK `rgb_matrix`:** QMK's `rgb_matrix` subsystem does not compile under SDCC. Keyboards use dedicated 8051 lighting drivers instead.
-- **OS support for scripts:** `evision_dump.py`, `evision_flash.py`, and `sinowealth_flash.py` support Linux and Windows only. `wch_isp.py` and `evision_wch_switch.py` support Linux only.
+- **OS support for scripts:** `evision_dump.py`, `evision_flash.py`, `sinowealth_flash.py`, `wch_isp.py`, and `evision_wch_switch.py` support Linux and Windows only.
 
 ## Development
 

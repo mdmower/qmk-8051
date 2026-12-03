@@ -27,15 +27,15 @@ Later flashes do not need this script. Fn+Esc, or Esc held while plugging in, st
 wch_isp.py flash writes the next image. To return to the Evision bootloader and the stock firmware, flash DUMP with
 wch_isp.py.
 
-Linux only and only the Python standard library is used.
+Supports Linux and Windows using only the Python standard library. On Windows, the WCH bootloader requires the WinUSB
+driver (see docs/wch_isp_bootloader.md).
 """
-import sys
-if sys.platform == "win32":
-    raise SystemExit("evision_wch_switch.py runs on Linux only, because wch_isp.py does")
 import argparse
 import glob
+import importlib.util
 import os
 import subprocess
+import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,10 +55,17 @@ def tool(name, *args):
     return [sys.executable, "-I", os.path.join(HERE, name)] + list(args)
 
 
+def relpath(path):
+    try:
+        return os.path.relpath(path)
+    except ValueError:                           # Windows raises ValueError when paths are on different drives
+        return path
+
+
 def show(cmd):
     """The command as one line, with the files of util/ relative to the working directory."""
     return " ".join([os.path.basename(cmd[0]), cmd[1]]
-                    + [os.path.relpath(c) if c.startswith(HERE + os.sep) else c for c in cmd[2:]])
+                    + [relpath(c) if c.startswith(HERE + os.sep) else c for c in cmd[2:]])
 
 
 def run(cmd):
@@ -77,6 +84,21 @@ def usb_devices():
         if vidpid in NAMES:
             found.setdefault(vidpid, []).append(os.path.basename(d))
     return found
+
+
+# --- Windows: the same function on cfgmgr32 -------------------------------------------------------------------
+if sys.platform == "win32":
+    _spec = importlib.util.spec_from_file_location("usb_win", os.path.join(HERE, "usb_win.py"))
+    _win = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_win)
+
+    def usb_devices():
+        """Return {(vid, pid): [location_path, ...]} for connected USB devices matching any of the three known
+        IDs."""
+        found = {}
+        for vid, pid, location, _ in _win.usb_devices(set(NAMES)):
+            found.setdefault((vid, pid), []).append(location)
+        return found
 
 
 def keyboard_state():

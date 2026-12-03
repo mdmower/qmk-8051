@@ -39,22 +39,22 @@ board.
 
 The script refuses to run if multiple 4348:55e0 devices are connected.
 
-Linux only and only the Python standard library is needed. The script reaches the bootloader through usbfs; install
-the necessary rules: util/udev/70-wch-isp.rules
+Supports Linux and Windows using only the Python standard library. On Linux, it accesses the bootloader via usbfs
+(install util/udev/70-wch-isp.rules). On Windows, it uses WinUSB, which must be installed once for 4348:55e0 using Zadig
+or qmk_driver_installer with util/drivers.txt (see docs/wch_isp_bootloader.md).
 """
-import sys
-if sys.platform == "win32":
-    raise SystemExit("wch_isp.py runs on Linux only: it reaches the bootloader through usbfs and has no Windows "
-                     "backend")
 import argparse
 import ctypes
 import errno
-import fcntl
 import glob
 import hashlib
+import importlib.util
 import os
 import struct
+import sys
 import time
+if sys.platform != "win32":
+    import fcntl
 
 ISP_ID = (0x4348, 0x55e0)
 EP_OUT = 0x02
@@ -166,17 +166,18 @@ def usb_devices(ids=None):
 
 
 def the_isp():
-    """sysfs dir of the one 4348:55e0 device, or None. Exit if there are several."""
+    """Return (vid, pid, port, device) for the connected 4348:55e0 device, or None if not found. Exits if more than
+    one is connected."""
     hits = usb_devices({ISP_ID})
     if len(hits) > 1:
         raise SystemExit("%d WCH bootloaders found (USB %s); refusing. Unplug all but the one to use."
                          % (len(hits), ", ".join(h[2] for h in hits)))
-    return hits[0][3] if hits else None
+    return hits[0] if hits else None
 
 
 def wait_at_port(port, ids, timeout):
-    """(vid, pid, port, sysfs dir) of the device at port once it has an ID in ids, or any ID but the
-    bootloader's if ids is None; None after timeout seconds."""
+    """Wait up to timeout seconds for a device at port with a VID:PID in ids (or any ID other than the bootloader's
+    if ids is None). Returns (vid, pid, port, device), or None on timeout."""
     deadline = time.monotonic() + timeout
     while True:
         hits = [h for h in usb_devices(ids) if h[2] == port and (ids or (h[0], h[1]) != ISP_ID)]
@@ -195,49 +196,76 @@ def bulk(fd, ep, data=None, length=64, timeout=CMD_TIMEOUT_MS):
     return buf.raw[:r]
 
 
+def usb_bcd(d):
+    """Return bcdDevice for the device at sysfs directory d as 4 hex digits, or "?" if unreadable."""
+    try:
+        return open(d + "/bcdDevice").read().strip()
+    except OSError:
+        return "?"
+
+
+def open_device(d):
+    """Open the device at sysfs directory d via usbfs, claim interface 0, and return (fd, bulk_in_ep, device_node)."""
+    deadline = time.monotonic() + 5                      # the interface appears after the device
+    while True:
+        ep_in = [int(os.path.basename(e)[3:], 16) for e in glob.glob(d + "/%s:1.0/ep_*" % os.path.basename(d))]
+        ep_in = [e for e in ep_in if e & 0x80]
+        if len(ep_in) == 1:
+            break
+        if time.monotonic() >= deadline:
+            raise IspError("expected one IN endpoint on interface 0 of the bootloader, found %s" % ep_in)
+        time.sleep(0.1)
+    node = "/dev/bus/usb/%03d/%03d" % (int(open(d + "/busnum").read()), int(open(d + "/devnum").read()))
+    deadline = time.monotonic() + 10                     # udev sets the permissions of a new node
+    while not os.access(node, os.R_OK | os.W_OK):
+        if time.monotonic() >= deadline:
+            raise IspError("no read/write access to %s (is util/udev/70-wch-isp.rules installed?)" % node)
+        time.sleep(0.1)
+    fd = os.open(node, os.O_RDWR)
+    try:
+        fcntl.ioctl(fd, USBDEVFS_CLAIMINTERFACE, bytearray(struct.pack("I", 0)))
+    except OSError:
+        os.close(fd)
+        raise
+    return fd, ep_in[0], node
+
+
+def close_device(fd):
+    try:
+        fcntl.ioctl(fd, USBDEVFS_RELEASEINTERFACE, bytearray(struct.pack("I", 0)))
+    except OSError:                                      # the device has left the bus
+        pass
+    os.close(fd)
+
+
+# --- Windows: the same functions on cfgmgr32 and winusb.dll ---------------------------------------------------
+if sys.platform == "win32":
+    _spec = importlib.util.spec_from_file_location(
+        "usb_win", os.path.join(os.path.dirname(os.path.abspath(__file__)), "usb_win.py"))
+    _win = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_win)
+    for _name in ("usb_devices", "usb_bcd", "open_device", "close_device", "bulk"):
+        globals()[_name] = getattr(_win, _name)
+
+
 class Isp:
-    """Interface 0 of the 4348:55e0 device through usbfs.
+    """Communicates with interface 0 of the 4348:55e0 bootloader (via usbfs on Linux, WinUSB on Windows).
 
     A request is the command byte, the payload length as 16 bits little-endian, and the payload. A reply is the
     command byte, one byte without meaning, the length as 16 bits, a status byte, and data. Requests go to bulk
-    endpoint 2; the bulk IN endpoint is read from sysfs."""
+    endpoint 2; the bulk IN endpoint is discovered from the device."""
 
-    def __init__(self, d):
-        deadline = time.monotonic() + 5                  # the interface appears after the device
-        while True:
-            ep_in = [int(os.path.basename(e)[3:], 16) for e in glob.glob(d + "/%s:1.0/ep_*" % os.path.basename(d))]
-            ep_in = [e for e in ep_in if e & 0x80]
-            if len(ep_in) == 1:
-                break
-            if time.monotonic() >= deadline:
-                raise IspError("expected one IN endpoint on interface 0 of the bootloader, found %s" % ep_in)
-            time.sleep(0.1)
-        self.ep_in = ep_in[0]
-        self.port = os.path.basename(d)
-        node = "/dev/bus/usb/%03d/%03d" % (int(open(d + "/busnum").read()), int(open(d + "/devnum").read()))
-        deadline = time.monotonic() + 10                 # udev sets the permissions of a new node
-        while not os.access(node, os.R_OK | os.W_OK):
-            if time.monotonic() >= deadline:
-                raise IspError("no read/write access to %s (is util/udev/70-wch-isp.rules installed?)" % node)
-            time.sleep(0.1)
+    def __init__(self, hit):
+        self.port = hit[2]
+        self.fd, self.ep_in, node = open_device(hit[3])
         print("device  : WCH bootloader at USB %s (%s), bcdDevice %s, bulk OUT 0x%02x, IN 0x%02x" % (
-            self.port, node, open(d + "/bcdDevice").read().strip(), EP_OUT, self.ep_in), flush=True)
-        self.fd = os.open(node, os.O_RDWR)
-        try:
-            fcntl.ioctl(self.fd, USBDEVFS_CLAIMINTERFACE, bytearray(struct.pack("I", 0)))
-        except OSError:
-            os.close(self.fd)
-            raise
+            self.port, node, usb_bcd(hit[3]), EP_OUT, self.ep_in), flush=True)
         self.key = None
 
     def close(self):
         if self.fd is None:
             return
-        try:
-            fcntl.ioctl(self.fd, USBDEVFS_RELEASEINTERFACE, bytearray(struct.pack("I", 0)))
-        except OSError:                                  # the device has left the bus
-            pass
-        os.close(self.fd)
+        close_device(self.fd)
         self.fd = None
 
     def xfer(self, cmd, payload, timeout=CMD_TIMEOUT_MS, show=False):
@@ -319,19 +347,19 @@ class Isp:
 
 
 def open_isp(poll):
-    d = the_isp()
-    if not d and poll:
+    hit = the_isp()
+    if not hit and poll:
         print("waiting up to %d s for the WCH bootloader (4348:55e0) ..." % POLL_TIMEOUT, flush=True)
         deadline = time.monotonic() + POLL_TIMEOUT
-        while not d and time.monotonic() < deadline:
+        while not hit and time.monotonic() < deadline:
             time.sleep(0.25)
-            d = the_isp()
-    if not d:
+            hit = the_isp()
+    if not hit:
         raise SystemExit("no WCH bootloader (4348:55e0) found. Start it from the firmware (QMK: Fn+Esc, or Esc "
                          "held while plugging in), or hold P1.5 low at power-up.")
     try:
-        return Isp(d)
-    except IspError as e:
+        return Isp(hit)
+    except (IspError, OSError) as e:
         raise SystemExit("%s; nothing was sent" % e)
 
 
@@ -369,8 +397,8 @@ def write_all(isp, data, state):
 
 
 def replug(port):
-    """Wait for the bootloader at port to leave the bus and for a bootloader to come back; return its sysfs
-    dir. Bootloaders that were connected before do not count."""
+    """Wait for the bootloader at port to disconnect and for a new one to appear, then return its (vid, pid, port,
+    device). Ignores bootloaders that were already connected."""
     print("\nErased. Unplug the keyboard, then plug it in again. The bootloader starts at power-up now.",
           flush=True)
     others = {h[2] for h in usb_devices({ISP_ID}) if h[2] != port}
@@ -384,7 +412,7 @@ def replug(port):
         back = [h for h in usb_devices({ISP_ID}) if h[2] not in others]
         if len(back) == 1:
             time.sleep(0.5)                              # the interface appears after the device
-            return back[0][3]
+            return back[0]
         if len(back) > 1:
             raise SystemExit("%d bootloaders came back (USB %s); refusing. The flash is erased, so the chip starts "
                              "the bootloader at every power-up; run the flash again with only this keyboard "
@@ -462,19 +490,17 @@ def do_flash(a):
     time.sleep(0.5)                                      # the bootloader leaves the bus first
     h = wait_at_port(isp.port, expect, APP_TIMEOUT)
     if not h:
-        raise SystemExit("%s did not appear at USB %s within %d s. The image is written and verified; run 'status' "
-                         "or 'lsusb' to see what the keyboard enumerates as." % (names, isp.port, APP_TIMEOUT))
+        raise SystemExit("%s did not appear at USB %s within %d s. The image was written and verified; run 'status' "
+                         "or %s to check how the keyboard enumerated."
+                         % (names, isp.port, APP_TIMEOUT, "open Device Manager" if sys.platform == "win32"
+                            else "'lsusb'"))
     print("%04x:%04x enumerated at USB %s" % (h[0], h[1], h[2]))
 
 
 def do_status(a):
     hits = usb_devices({ISP_ID})
     for vid, pid, port, d in hits:
-        try:
-            bcd = open(d + "/bcdDevice").read().strip()
-        except OSError:
-            bcd = "?"
-        print("%04x:%04x WCH bootloader at USB %s, bcdDevice %s" % (vid, pid, port, bcd))
+        print("%04x:%04x WCH bootloader at USB %s, bcdDevice %s" % (vid, pid, port, usb_bcd(d)))
     if not hits:
         print("no WCH bootloader (4348:55e0) found")
 
