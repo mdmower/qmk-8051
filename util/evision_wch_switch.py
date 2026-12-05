@@ -2,10 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Replace the Evision bootloader of a CH555 keyboard with WCH's, and flash a QMK image through it.
 
-QMK images for the Evision bootloader start at 0x2800, because that bootloader keeps 0x0000-0x27FF for itself. The
-chip's own bootloader from WCH, at 0xF400, can write all of 0x0000-0xEFFF, which gives an image 10 KB more space. This
-script takes a keyboard with stock firmware through the four steps of the switch and stops at the first step that
-fails:
+The Evision bootloader reserves 0x0000-0x27FF for itself and starts firmware at 0x2800. WCH's built-in bootloader at
+0xF400 can write all of 0x0000-0xEFFF, giving QMK 10 KB more space. This script walks a keyboard with stock firmware
+through the four steps to switch bootloaders, stopping if any step fails:
 
   1. evision_dump.py reads the whole flash into DUMP. Flashing this dump back to the keyboard is the only way to
      restore the Evision bootloader. The script does not proceed without this backup.

@@ -2,9 +2,8 @@
  *
  * evision_wch_switch.py flashes it through the Evision bootloader, in place of the stock firmware. Its purpose is
  * to call the WCH bootloader at 0xF400 with P1.5 low; P1.5 low keeps that bootloader in USB mode (4348:55e0)
- * without a timeout. It does so at every start, until the WCH bootloader has erased the flash. evision_oem_image.py
- * adds the Esc check of the QMK images in front of it, so that Esc held at plug-in starts the Evision bootloader
- * instead.
+ * without a timeout. It does this on every boot until the WCH bootloader erases the flash. evision_oem_image.py
+ * prepends an Esc check so holding Esc at plug-in enters the Evision bootloader instead.
  */
 #include <stdint.h>
 #include "ch555.h"

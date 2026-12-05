@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Make a flash image for the Evision OEM bootloader from an SDCC build.
+"""Build the stepping-stone flash image for the Evision OEM bootloader from its SDCC output.
 
-The bootloader occupies 0x0000-0x27FF, starts the app at 0x2800, and forwards each interrupt to a table of LJMP entries
-at 0x3000; the app and its EEPROM use 0x2800-0xEFBF. This script adds an Esc check that runs before the app: with Esc
-held at plug-in, it erases the boot marker page 0x27C0 and resets, so the board starts in the bootloader.
+The bootloader occupies 0x0000-0x27FF, erases and writes 0x2800-0xEFBF, starts the app at 0x2800, and forwards
+interrupts to an LJMP table at 0x3000. This script prepends an Esc check before the app: if Esc is held at plug-in, it
+erases the boot marker page at 0x27C0 and resets into the bootloader.
 
 Usage:
-  python3 util/evision_oem_image.py sdcc APP.ihx MAIN.asm OUT.bin [--code-loc 0x3027] [--code-end 0xEFC0]
+  python3 util/evision_wch_stone/evision_oem_image.py sdcc APP.ihx MAIN.asm OUT.bin [--code-loc 0x3027]
+      [--code-end 0xEFC0]
       APP.ihx is linked with --code-loc CODE_LOC and its code ends below CODE_END. MAIN.asm is the SDCC module
-      with __interrupt_vect (quantum/main.asm in a QMK build).
-  python3 util/evision_oem_image.py stock APP.bin OUT.bin
-      Adds the Esc check to an app image based at 0x2800, such as stock firmware.
+      with __interrupt_vect (stone.asm in the stone's build).
 """
 import argparse, re
 
@@ -103,19 +102,6 @@ def finish(img, out):
     open(out, "wb").write(img)
     print("wrote %s: 0x%04x-0x%04x (%d bytes)" % (out, APP_BASE, end - 1, len(img)))
 
-def do_stock(a):
-    img = bytearray(open(a.app, "rb").read())
-    if img[0] != 0x02:
-        raise SystemExit("no LJMP at 0x2800")
-    entry = (img[1] << 8) | img[2]
-    last = max(i for i, b in enumerate(img) if b)
-    base = APP_BASE + ((last + 64) // 64) * 64        # first free 64-byte page after the app
-    code, _ = esc_check(base, entry)
-    place(img, base, code)
-    img[0:3] = ljmp(base)
-    print("Esc check at 0x%04x (%d bytes), then LJMP to original entry 0x%04x" % (base, len(code), entry))
-    finish(img, a.out)
-
 def parse_ihx(path):
     """Return {address: byte}. Requires the end-of-file record, a length byte that matches each record, and
     no address in more than one record (a truncated or damaged .ihx would otherwise give a shorter image)."""
@@ -206,7 +192,6 @@ def do_sdcc(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("stock"); p.add_argument("app"); p.add_argument("out"); p.set_defaults(fn=do_stock)
     p = sub.add_parser("sdcc"); p.add_argument("ihx"); p.add_argument("main_asm"); p.add_argument("out")
     p.add_argument("--code-loc", default="0x3027")
     p.add_argument("--code-end", default="0x%04x" % ERASE_END); p.set_defaults(fn=do_sdcc)
