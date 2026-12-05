@@ -85,8 +85,7 @@ static inline bool IS_DIPSWITCHEVENT(const keyevent_t event) {
 
 /* Common keyevent_t object factory */
 #ifdef __SDCC
-// SDCC before r16747 gives a compound literal that initializes an object no storage
-// (https://sourceforge.net/p/sdcc/bugs/3886/)
+// SDCC creates a separate object for a nested compound literal (MAKE_KEYPOS()) and copies it into the outer one
 #    define MAKE_EVENT(row_num, col_num, press, event_type) ((keyevent_t){.key = {.row = (row_num), .col = (col_num)}, .pressed = (press), .time = timer_read(), .type = (event_type)})
 #else
 #    define MAKE_EVENT(row_num, col_num, press, event_type) ((keyevent_t){.key = MAKE_KEYPOS((row_num), (col_num)), .pressed = (press), .time = timer_read(), .type = (event_type)})

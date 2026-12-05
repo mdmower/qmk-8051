@@ -101,8 +101,7 @@ float default_layer_songs[][16][2] = DEFAULT_LAYER_SONGS;
 
 uint8_t extract_mod_bits(uint16_t code) {
 #ifdef __SDCC
-    // SDCC accepts case ranges only from C2y, and even then makes one case label per value, which takes minutes
-    // for keycode ranges (https://sourceforge.net/p/sdcc/feature-requests/1038/)
+    // SDCC requires C2y for case ranges
     if (!IS_QK_MODS(code)) {
         return 0;
     }

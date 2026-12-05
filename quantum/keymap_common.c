@@ -61,8 +61,7 @@ action_t action_for_keycode(uint16_t keycode) {
     (void)mod;
 
 #ifdef __SDCC
-    // SDCC accepts case ranges only from C2y, and even then makes one case label per value, which takes minutes
-    // for keycode ranges (https://sourceforge.net/p/sdcc/feature-requests/1038/)
+    // SDCC requires C2y for case ranges
     if (IS_BASIC_KEYCODE(keycode) || IS_MODIFIER_KEYCODE(keycode)) {
         action.code = ACTION_KEY(keycode);
 #    ifdef EXTRAKEY_ENABLE

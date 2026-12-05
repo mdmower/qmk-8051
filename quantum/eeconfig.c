@@ -83,7 +83,8 @@ void eeconfig_init_quantum(void) {
     eeconfig_update_default_layer(default_layer_state);
 
 #ifdef __SDCC
-    // SDCC applies only the first designator into an anonymous struct in a union (https://sourceforge.net/p/sdcc/bugs/3979/)
+    // For local objects, SDCC emits a read-modify-write per bit-field in a designated initializer,
+    // even when all values are constant
     keymap_config_t keymap_config    = {0};
     keymap_config.nkro               = NKRO_DEFAULT_ON;
     keymap_config.oneshot_enable     = true; // Enable oneshot by default

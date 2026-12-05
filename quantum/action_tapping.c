@@ -444,8 +444,7 @@ bool process_tapping(keyrecord_t *keyp) {
                         case ACT_LAYER_TAP:
                         case ACT_LAYER_TAP_EXT:
 #    ifdef __SDCC
-                            // SDCC accepts case ranges only from C2y, and even then makes one case label per value
-                            // (https://sourceforge.net/p/sdcc/feature-requests/1038/)
+                            // SDCC requires C2y for case ranges
                             if (action.layer_tap.code < OP_TAP_TOGGLE || action.layer_tap.code == OP_ON_OFF || action.layer_tap.code == OP_OFF_ON || action.layer_tap.code == OP_SET_CLEAR) return false;
 #    else
                             switch (action.layer_tap.code) {
@@ -1026,8 +1025,7 @@ void flow_tap_update_last_event(keyrecord_t *record) {
     // Ignore releases of modifiers and held layer switches.
     if (!record->event.pressed) {
 #        ifdef __SDCC
-        // SDCC accepts case ranges only from C2y, and even then makes one case label per value, which takes minutes
-        // for keycode ranges (https://sourceforge.net/p/sdcc/feature-requests/1038/)
+        // SDCC requires C2y for case ranges
         if (IS_MODIFIER_KEYCODE(keycode) || IS_QK_MOMENTARY(keycode) || IS_QK_LAYER_TAP_TOGGLE(keycode)) {
             return;
         }
@@ -1124,8 +1122,7 @@ __attribute__((weak)) bool is_flow_tap_key(uint16_t keycode) {
         return false; // Disable Flow Tap on hotkeys.
     }
 #        ifdef __SDCC
-    // SDCC accepts case ranges only from C2y, and even then makes one case label per value, which takes minutes
-    // for keycode ranges (https://sourceforge.net/p/sdcc/feature-requests/1038/)
+    // SDCC requires C2y for case ranges
     const uint16_t tap_keycode = get_tap_keycode(keycode);
     return tap_keycode == KC_SPC || (tap_keycode >= KC_A && tap_keycode <= KC_Z) || tap_keycode == KC_DOT || tap_keycode == KC_COMM || tap_keycode == KC_SCLN || tap_keycode == KC_SLSH;
 #        else

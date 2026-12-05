@@ -272,8 +272,7 @@ void send_byte(uint8_t number) {
 
 void send_nibble(uint8_t number) {
 #ifdef __SDCC
-    // SDCC accepts case ranges only from C2y, and even then makes one case label per value
-    // (https://sourceforge.net/p/sdcc/feature-requests/1038/)
+    // SDCC requires C2y for case ranges
     if ((number & 0xF) <= 9) {
         send_char(number + '0');
     } else {

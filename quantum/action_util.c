@@ -36,8 +36,8 @@ static uint8_t suppressed_mods    = 0;
 // TODO: pointer variable is not needed
 // report_keyboard_t keyboard_report = {};
 #ifdef __SDCC
-// SDCC before r16763 places a compound literal at file scope in code memory
-// (https://sourceforge.net/p/sdcc/bugs/4044/)
+// SDCC stores a zero-initialized file-scope compound literal in flash and copies it at startup;
+// a static object without an initializer is zeroed in RAM (https://sourceforge.net/p/sdcc/feature-requests/342/)
 static report_keyboard_t keyboard_report_object;
 report_keyboard_t       *keyboard_report = &keyboard_report_object;
 #else

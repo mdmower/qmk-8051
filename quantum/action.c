@@ -1176,8 +1176,7 @@ bool is_tap_action(action_t action) {
         case ACT_LAYER_TAP:
         case ACT_LAYER_TAP_EXT:
 #ifdef __SDCC
-            // SDCC accepts case ranges only from C2y, and even then makes one case label per value, which takes minutes
-            // for keycode ranges (https://sourceforge.net/p/sdcc/feature-requests/1038/)
+            // SDCC requires C2y for case ranges
             return action.layer_tap.code <= KC_RIGHT_GUI || action.layer_tap.code == OP_TAP_TOGGLE || action.layer_tap.code == OP_ONESHOT;
 #else
             switch (action.layer_tap.code) {
