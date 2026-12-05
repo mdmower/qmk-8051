@@ -17,8 +17,6 @@ NM = nm
 AR = sdar
 HEX = $(OBJCOPY) -O $(FORMAT)
 BIN = $(OBJCOPY) -I elf32-little -O binary
-EVISION_OEM_IMAGE = $(TOP_DIR)/util/evision_oem_image.py
-EVISION_FLASH = $(TOP_DIR)/util/evision_flash.py
 SINOWEALTH_FLASH = $(TOP_DIR)/util/sinowealth_flash.py
 WCH_ISP_FLASH = $(TOP_DIR)/util/wch_isp.py
 EEP =
@@ -33,9 +31,6 @@ endif
 
 MCUFLAGS = -mmcs51 --model-large
 MCUFLAGS += --iram-size $(IRAM_SIZE) --xram-size $(XRAM_SIZE) --xram-loc $(XRAM_LOC) --code-size $(CODE_SIZE)
-ifneq ($(strip $(MCS51_CODE_LOC)),)
-    MCUFLAGS += --code-loc $(MCS51_CODE_LOC)
-endif
 
 # MCU support: vendors/$(MCU_FAMILY)/$(MCU_SERIES).mk, or $(MCU_FAMILY).mk when one file serves the family. It
 # compiles the MCU's GPIO, clock, delay, chip ID and reset code (the interface is mcs51_mcu.h).
@@ -93,19 +88,7 @@ $(foreach f,$(MCS51_FEWER_SPILLS_SRC),$(eval $(INTERMEDIATE_OUTPUT)/$(f:.c=.o): 
 
 bin: $(BUILD_DIR)/$(TARGET).bin
 
-# Evision OEM bootloader: evision_oem_image.py makes the flash image, based at 0x2800, from the app linked at
-# 0x3027: the LJMP at 0x2800, the interrupt table at 0x3000 and the check of the Esc key at power-up.
-ifeq ($(strip $(BOOTLOADER)), evision-oem)
-$(BUILD_DIR)/$(TARGET).bin: $(BUILD_DIR)/$(TARGET).elf
-	@$(SILENT) || printf "$(MSG_BIN) $@" | $(AWK_CMD)
-	$(eval CMD=$(EVISION_OEM_IMAGE) sdcc $(BUILD_DIR)/$(TARGET).ihx $(INTERMEDIATE_OUTPUT)/quantum/main.asm $@ --code-loc $(MCS51_CODE_LOC) --code-end $(CODE_SIZE))
-	@$(BUILD_CMD)
-endif
-
 # The flash tool of the bootloader checks the image before it is copied to the top directory.
-ifeq ($(strip $(BOOTLOADER)), evision-oem)
-    MCS51_IMAGE_CHECK = $(EVISION_FLASH) check
-endif
 ifeq ($(strip $(BOOTLOADER)), sinowealth-isp)
     MCS51_IMAGE_CHECK = $(SINOWEALTH_FLASH) check
 endif

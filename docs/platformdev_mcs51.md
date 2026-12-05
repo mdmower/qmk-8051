@@ -6,28 +6,27 @@ The `mcs51` platform supports keyboards built around 8051 microcontrollers. Beca
 
 ## Supported MCUs and Bootloaders
 
-| `processor` | `MCU_FAMILY` | `MCU_SERIES` | USB Protocol | Supported Bootloaders    |
-| ----------- | ------------ | ------------ | ------------ | ------------------------ |
-| `ch555`     | `WCH`        | `CH555`      | `CH555`      | `evision-oem`, `wch-isp` |
-| `sh68f90a`  | `SINOWEALTH` | `SH68F90`    | `SH68F90`    | `sinowealth-isp`         |
+| `processor` | `MCU_FAMILY` | `MCU_SERIES` | USB Protocol | Supported Bootloaders |
+| ----------- | ------------ | ------------ | ------------ | --------------------- |
+| `ch555`     | `WCH`        | `CH555`      | `CH555`      | `wch-isp`             |
+| `sh68f90a`  | `SINOWEALTH` | `SH68F90`    | `SH68F90`    | `sinowealth-isp`      |
 
 Select the processor and bootloader in the keyboard's `keyboard.json`. For example, Evision's VS11K28A and VS11K33A are CH555-family parts and both use `"processor": "ch555"`:
 
 ```json
 {
     "processor": "ch555",
-    "bootloader": "evision-oem"
+    "bootloader": "wch-isp"
 }
 ```
 
 | Bootloader       | Output Format  | Description                                                                                                                                                                                                       |
 | ---------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `evision-oem`    | `<target>.bin` | Evision OEM bootloader (`0c45:7687`) at `0x0000–0x27FF`. Application images start at `0x2800`. See the [root README](../readme.md#flash-layout-and-bootloader-safety) for the flash layout.                       |
 | `sinowealth-isp` | `<target>.hex` | Sinowealth ISP bootloader (`0603:1020`) at `0xF000–0xFFFF`. Application images span `0x0000–0xEFFA`; `0xEFFB–0xEFFD` holds the start marker (`0x02`) and relocated reset vector maintained by the bootloader.     |
 | `wch-isp`        | `<target>.bin` | WCH factory ISP bootloader (`4348:55e0`) at `0xF400`. Application images span `0x0000–0xEFFF`, replacing the Evision bootloader. See [WCH ISP Bootloader](wch_isp_bootloader.md).                                 |
 | `custom`         | —              | Custom bootloader; the keyboard must implement `bootloader_jump()`.                                                                                                                                               |
 
-For `evision-oem`, `sinowealth-isp`, and `wch-isp`, the corresponding tool in `util/` (`evision_flash.py check`, `sinowealth_flash.py check`, or `wch_isp.py check`) validates the compiled image during `qmk compile` and aborts the build if validation fails. Running `qmk flash` invokes the appropriate flash tool: `evision_flash.py` and `wch_isp.py` poll up to 15 seconds for the keyboard to enter the bootloader, while `sinowealth_flash.py` automatically reboots a running keyboard into ISP mode before writing.
+For `sinowealth-isp` and `wch-isp`, `qmk compile` validates the compiled image with `sinowealth_flash.py check` or `wch_isp.py check` in `util/` and aborts the build on failure. Running `qmk flash` uses the same tool to flash the keyboard: `wch_isp.py` waits up to 15 seconds for the keyboard to enter the bootloader, while `sinowealth_flash.py` automatically reboots a running keyboard into ISP mode before writing.
 
 ## Build System
 
@@ -103,7 +102,7 @@ MCS51_ISR_HEADERS += my_handler.h
 
 Define handlers using `MCS51_ISR(name, vector_num)` from `mcs51_isr.h`, where `vector_num` is one of the MCU's `INT_NO_*` constants:
 
-- **Preventing overlay corruption (`#pragma nooverlay`):** Under the Evision OEM bootloader (`evision-oem`), the hardware vector table resides in the bootloader, which saves registers and calls the application's handler at `0x3000 + 3*k` as a normal function (`RET`) rather than an `RETI` interrupt handler. Because SDCC sees a normal function, it may place the handler's local variables in the shared `OSEG` overlay area if the handler makes no further function calls, corrupting main-loop variables on interrupt. Always wrap interrupt handlers—and any leaf helper functions they call—in `#pragma save`, `#pragma nooverlay`, and `#pragma restore` (all handlers in this tree do so regardless of the bootloader).
+- **Preventing overlay corruption (`#pragma nooverlay`):** SDCC puts the locals of non-reentrant leaf functions (functions that call no other functions) into a shared `OSEG` overlay segment. Interrupt handlers themselves are exempt, but any leaf function called from an interrupt can overwrite a main-loop leaf function's locals if both use `OSEG`. Wrap any function called by a handler in `#pragma save`, `#pragma nooverlay`, and `#pragma restore` unless it does not store locals in memory. (Existing handlers in this tree are also wrapped in these pragmas, which is harmless.)
 - **SH68F90A `FLASHCON` preservation:** On the SH68F90A, `MOVC` instructions read the flash information block instead of code flash whenever `FLASHCON.FAC` is set. Any ISR that reads constants or descriptors from code space (such as the USB interrupt handler) must save `FLASHCON`, clear it to `0x00`, and restore it before returning.
 
 ### Modifying QMK Core Files

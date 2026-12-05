@@ -27,9 +27,8 @@ _Static_assert(EEPROM_SIZE >= ROM_PAGE_SIZE && EEPROM_SIZE % ROM_PAGE_SIZE == 0,
 _Static_assert(STORE_PAGES <= 255, "EEPROM_SIZE too large for 8-bit page numbers");
 _Static_assert(STORE_ADDR % ROM_PAGE_SIZE == 0 && STORE_END % ROM_PAGE_SIZE == 0, "store bounds: 64-byte pages");
 _Static_assert(STORE_END - STORE_ADDR == STORE_PAGES * ROM_PAGE_SIZE, "store size: two slots");
-/* Never the first 10 KB (an OEM bootloader and its boot marker on Evision boards), the data flash or the
- * WCH bootloader */
-_Static_assert(STORE_ADDR >= 0x2800 && STORE_END <= DATA_FLASH_ADDR, "store outside 0x2800-0xEFFF");
+/* Do not overlap data flash or the WCH bootloader */
+_Static_assert(STORE_END <= DATA_FLASH_ADDR, "store above 0xEFFF");
 _Static_assert(CH555_EEPROM_CODE_FLASH_XRAM % ROM_PAGE_SIZE == 0, "xRAM copy: 64-byte aligned");
 _Static_assert(CH555_EEPROM_CODE_FLASH_XRAM >= 0x1000 && CH555_EEPROM_CODE_FLASH_XRAM + EEPROM_SIZE + ROM_PAGE_SIZE <= 0x2000, "xRAM copy outside 0x1000-0x1FFF");
 
