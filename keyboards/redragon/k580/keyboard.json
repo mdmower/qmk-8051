@@ -8,7 +8,7 @@
         "device_version": "1.0.0",
         "max_power": 500
     },
-    "bootloader": "evision-oem",
+    "bootloader": "wch-isp",
     "diode_direction": "ROW2COL",
     "encoder": {
         "rotary": [

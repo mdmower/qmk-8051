@@ -12,21 +12,25 @@ Before flashing for the first time, follow the [Getting Started guide](../../../
 # Build the default keymap (or pass `via` or `macro`)
 python -I util/mcs51_build.py redragon/k580
 
-# Flash QMK once in the Evision bootloader
-python -I util/evision_flash.py flash redragon_k580_default.bin --expect 5244:0580
+# First flash from stock firmware (replaces the Evision bootloader with the WCH bootloader)
+python -I util/evision_wch_switch.py redragon_k580_default.bin k580_stock.bin --expect 5244:0580
+
+# Later flashes (in the WCH bootloader)
+python -I util/wch_isp.py flash redragon_k580_default.bin --expect 5244:0580
 ```
 
 ## Bootloader
 
-Enter the Evision bootloader (`0c45:7687`) in one of three ways:
+If QMK is installed, you can enter the WCH bootloader (`4348:55e0`) in either of two ways:
 
 - **Keymap shortcut:** Press **Fn+Esc** (`QK_BOOT`) while QMK is running
-- **Plug-in reset:** Hold **Esc** while plugging in the keyboard (QMK only)
-- **From stock firmware:** Run `python -I util/evision_flash.py enter`
+- **Plug-in Esc:** Hold **Esc** while plugging in the keyboard
+
+If you are still on stock firmware, your first flash with `util/evision_wch_switch.py` steps you through the Evision bootloader, ultimately reaching the WCH bootloader; see [WCH ISP Bootloader](../../../docs/wch_isp_bootloader.md).
 
 ## Keymaps
 
-See [Using the Keyboard](../../../readme.md#using-the-keyboard) for VIA setup, settings persistence, and the full list of key and side lighting modes. Remaining free flash space in the application region is 19.5 KB (`default`), 12.0 KB (`macro`, store at `0xDF40`), 4.5 KB (`via`, store at `0xDF40`), and 8.7 KB (`via_isp`, store at `0xDF80`).
+See [Using the Keyboard](../../../readme.md#using-the-keyboard) for VIA setup, settings persistence, and the full list of key and side lighting modes. Remaining free flash space in the application region is 23.8 KB (`default`), 16.3 KB (`macro`, store at `0xDF80`), and 8.8 KB (`via`, store at `0xDF80`).
 
 ### `default` and `via`
 
@@ -35,7 +39,7 @@ See [Using the Keyboard](../../../readme.md#using-the-keyboard) for VIA setup, s
     - **Fn+F1–F12:** Media Player (`F1`), Volume Down (`F2`), Volume Up (`F3`), Mute (`F4`), Stop (`F5`), Previous (`F6`), Play/Pause (`F7`), Next (`F8`), Mail (`F9`), Browser Home (`F10`), Calculator (`F11`), Search (`F12`).
     - **Fn+R:** Toggles the **Rec** key's red backlight on or off (unlit by default; persisted in data flash).
     - **Fn+Esc** (bootloader), **Fn+Win** (Win Lock), **Fn+Ctrl+Backspace** (clear saved settings), and **Fn+Ins/Home/PgUp/Del/End/PgDn** (key lighting controls).
-- **VIA (`via` and `via_isp`):** Uses [redragon_k580_via.json](keymaps/via/redragon_k580_via.json) (~1240 bytes available for macros). The roller is exposed as encoder `0` and can be customized per layer (VIA's encoder panel displays its default custom actions as `CUSTOM(n)`, while the key panels show their names). `via_isp` targets the [WCH ISP bootloader](../../../docs/wch_isp_bootloader.md).
+- **VIA (`via`):** Uses [redragon_k580_via.json](keymaps/via/redragon_k580_via.json) (~1240 bytes available for macros). The roller is exposed as encoder `0` and can be customized per layer (VIA's encoder panel displays its default custom actions as `CUSTOM(n)`, while the key panels show their names).
 
 ### `macro` (On-Board Macro Recording)
 
@@ -45,12 +49,13 @@ The `macro` keymap replicates the stock firmware's on-board macro recorder on **
 - **Play a macro:** Press **G1–G5** (sends one press or release event every 10 ms; unassigned G keys send nothing).
 - **Clear a macro:** Press **Rec**, press the target **G1–G5** key, and immediately press **Rec** without typing any keys.
 
-On-board macros are stored in the code flash EEPROM store, which is erased when flashing a new firmware image. So long as the new `macro` build uses the same store layout, you can back up your macros before entering the bootloader and restore them with `--settings`:
+On-board macros live in the code-flash EEPROM store, which is erased every time you flash a new firmware image. As long as the new `macro` build uses the same store layout, you can back up your macros before entering the bootloader and merge them into the new image:
 
 ```sh
-python -I util/evision_flash.py backup-settings k580_macros.bin
-# Enter bootloader (Fn+Esc), then flash with --settings:
-python -I util/evision_flash.py flash redragon_k580_macro.bin --settings k580_macros.bin --expect 5244:0580
+python -I util/ch555_store.py backup k580_macros.bin
+python -I util/ch555_store.py merge redragon_k580_macro.bin k580_macros.bin k580_macro_restore.bin
+# Enter the bootloader (Fn+Esc), then flash the merged image:
+python -I util/wch_isp.py flash k580_macro_restore.bin --expect 5244:0580
 ```
 
 ## Side Lighting Shortcuts

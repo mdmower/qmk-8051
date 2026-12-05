@@ -9,9 +9,8 @@
 # DEVPATH, ":1.1" is configuration 1, interface 1, so a rule can grant a single USB interface. The DEVPATH has the USB
 # IDs in upper-case hex.
 
-# Keyboards with an Evision CH555-family MCU: K551RGB-1, K552RGB-2, K580 RGB, K582RGB, and K589RGB. These rules are
-# sufficient when QMK is flashed through the Evision OEM bootloader. To flash through the WCH ISP bootloader, also
-# install 70-wch-isp.rules.
+# Keyboards with an Evision CH555-family MCU: K551RGB-1, K552RGB-2, K580 RGB, K582RGB, and K589RGB. Flashing QMK on
+# these boards uses the WCH ISP bootloader, which also requires 70-wch-isp.rules.
 
 # Stock firmware (320f:5000), interface 1 only. The Evision vendor collection of interface 1 (usage page 0xFF1C, usage
 # 0x92) receives the commands for flash dump and bootloader entry. Interface 1 also sends the NKRO keyboard report

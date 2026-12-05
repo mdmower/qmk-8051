@@ -18,11 +18,6 @@
 /* Saved with the lighting settings: the roller mode and the Rec LED (k580.c) */
 #define REDRAGON_KB_SETTINGS 2
 
-/* Disabled for flash space: tap keys (LT, MT, TT, *_T, tap-toggle) and one-shot keys (OSM, OSL) do nothing;
- * MO() still works. */
-#define NO_ACTION_TAPPING
-#define NO_ACTION_ONESHOT
-
 /* LEDs for the lighting effects: one column per matrix column (COM), 8 LEDs (groups) per column */
 #define LED_FX_COLUMNS MATRIX_COLS
 #define LED_FX_ROWS 8

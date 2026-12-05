@@ -22,8 +22,3 @@
 /* The numpad (except 1), Page Up and Page Down are not wired in the matrix row of their key row: the row modes
  * take the key row from led_row[] in led_fx_pos.h. */
 #define LED_FX_KEY_ROWS
-
-/* Disabled for flash space: tap keys (LT, MT, TT, *_T, tap-toggle) and one-shot keys (OSM, OSL)
- * do nothing; MO() still works. */
-#define NO_ACTION_TAPPING
-#define NO_ACTION_ONESHOT

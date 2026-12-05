@@ -19,9 +19,9 @@
  *   REDRAGON_KB_SETTINGS      number of bytes in redragon_kb_settings[], saved after the lighting settings
  *
  * Optional, in a keymap's config.h:
- *   REDRAGON_STORE_COMMANDS   raw HID commands that read QMK's EEPROM in code flash (EEPROM_CH555_CODE_FLASH), for
- *                             the backup-settings command of evision_flash.py; not with VIA, which has its own raw HID
- *                             commands. redragon_ch555.c defines raw_hid_receive().
+ *   REDRAGON_STORE_COMMANDS   raw HID commands that read QMK's EEPROM in code flash (EEPROM_CH555_CODE_FLASH), for the
+ *                             backup command of ch555_store.py; not with VIA, which has its own raw HID commands.
+ *                             redragon_ch555.c defines raw_hid_receive().
  */
 
 /* Keycodes from QK_KB_0: Win Lock, then the lighting settings in led_fx.h order (key LEDs, then side lights with

@@ -12,22 +12,26 @@ Before flashing for the first time, follow the [Getting Started guide](../../../
 # Build the default keymap (or pass `via` to build the VIA keymap)
 python -I util/mcs51_build.py redragon/k551
 
-# Flash QMK once in the Evision bootloader
-python -I util/evision_flash.py flash redragon_k551_default.bin --expect 5244:0551
+# First flash from stock firmware (replaces the Evision bootloader with the WCH bootloader)
+python -I util/evision_wch_switch.py redragon_k551_default.bin k551_stock.bin --expect 5244:0551
+
+# Later flashes (in the WCH bootloader)
+python -I util/wch_isp.py flash redragon_k551_default.bin --expect 5244:0551
 ```
 
 ## Bootloader
 
-Enter the Evision bootloader (`0c45:7687`) in one of three ways:
+If QMK is installed, you can enter the WCH bootloader (`4348:55e0`) in either of two ways:
 
 - **Keymap shortcut:** Press **Fn+Esc** (`QK_BOOT`) while QMK is running
-- **Plug-in reset:** Hold **Esc** while plugging in the keyboard (QMK only)
-- **From stock firmware:** Run `python -I util/evision_flash.py enter`
+- **Plug-in Esc:** Hold **Esc** while plugging in the keyboard
+
+If you are still on stock firmware, your first flash with `util/evision_wch_switch.py` steps you through the Evision bootloader, ultimately reaching the WCH bootloader; see [WCH ISP Bootloader](../../../docs/wch_isp_bootloader.md).
 
 ## Keymaps and Lighting
 
-- **Keymaps:** `default`, `via` ([redragon_k551_via.json](keymaps/via/redragon_k551_via.json), ~1330 bytes available for macros), and `via_isp` (for the [WCH ISP bootloader](../../../docs/wch_isp_bootloader.md)).
-- **Free flash space:** 23.4 KB (`default`), 9.5 KB (`via`, store at `0xDF40`), 13.4 KB (`via_isp`, store at `0xDF80`).
+- **Keymaps:** `default` and `via` ([redragon_k551_via.json](keymaps/via/redragon_k551_via.json), ~1330 bytes available for macros).
+- **Free flash space:** 27.5 KB (`default`), 13.5 KB (`via`, store at `0xDF80`).
 - **Base layer:** Standard ANSI full-size layout (`LAYOUT_fullsize_ansi`).
 - **Fn layer:**
     - **Fn+F1–F12:** Media Player (`F1`), Volume Down (`F2`), Volume Up (`F3`), Mute (`F4`), Stop (`F5`), Previous (`F6`), Play/Pause (`F7`), Next (`F8`), Mail (`F9`), Browser Home (`F10`), Calculator (`F11`), Search (`F12`).
