@@ -9,7 +9,7 @@ _Use this software at your own risk. Flashing custom firmware can render your ha
 | Keyboard                                       | Target          | MCU                 | Stock USB ID | QMK USB ID  | Status                         |
 | ---------------------------------------------- | --------------- | ------------------- | ------------ | ----------- | ------------------------------ |
 | [Redragon K551RGB-1](keyboards/redragon/k551/) | `redragon/k551` | Evision VS11K28A    | `320f:5000`  | `5244:0551` | Untested                       |
-| [Redragon K552RGB-2](keyboards/redragon/k552/) | `redragon/k552` | Evision VS11K28A    | `320f:5000`  | `5244:0552` | Untested                       |
+| [Redragon K552RGB-2](keyboards/redragon/k552/) | `redragon/k552` | Evision VS11K28A    | `320f:5000`  | `5244:0552` | Tested on Windows 11           |
 | [Redragon K580RGB](keyboards/redragon/k580/)   | `redragon/k580` | Evision VS11K33A    | `320f:5000`  | `5244:0580` | Tested on Linux and Windows 11 |
 | [Redragon K582RGB](keyboards/redragon/k582/)   | `redragon/k582` | Evision VS11K28A    | `320f:5000`  | `5244:0582` | Tested on Linux and Windows 11 |
 | [Redragon K589RGB](keyboards/redragon/k589/)   | `redragon/k589` | Evision VS11K28A    | `320f:5000`  | `5244:0589` | Untested                       |

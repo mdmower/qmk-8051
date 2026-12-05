@@ -4,7 +4,7 @@ Tenkeyless (TKL) ANSI mechanical keyboard (Kumara RGB). Only revisions using the
 
 - **Keyboard Maintainer:** [mdmower](https://github.com/mdmower)
 - **Hardware Supported:** Redragon K552RGB-2 with Evision VS11K28A MCU (stock `320f:5000`, QMK `5244:0552`)
-- **Status:** Untested (derived from stock firmware V0101)
+- **Status:** Tested on Windows 11 (derived from stock firmware V0101)
 
 Before flashing for the first time, follow the [Getting Started guide](../../../readme.md#getting-started) to verify compatibility and back up your stock firmware:
 
