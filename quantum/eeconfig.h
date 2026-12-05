@@ -65,44 +65,31 @@ void eeconfig_disable(void);
 
 void eeconfig_prepare_datablocks(void);
 
-#ifdef __SDCC
-// SDCC gives error 141 for a repeated typedef of a union tag (https://sourceforge.net/p/sdcc/bugs/4159/); the
-// typedefs of this header are in platforms/mcs51/sdcc_compat.h, which is included before every source file
-#else
 typedef union debug_config_t debug_config_t;
-#endif
 void                         eeconfig_read_debug(debug_config_t *debug_config) __attribute__((nonnull));
 void                         eeconfig_update_debug(const debug_config_t *debug_config) __attribute__((nonnull));
 
 layer_state_t eeconfig_read_default_layer(void);
 void          eeconfig_update_default_layer(layer_state_t state);
 
-#ifndef __SDCC
 typedef union keymap_config_t keymap_config_t;
-#endif
 void                          eeconfig_read_keymap(keymap_config_t *keymap_config) __attribute__((nonnull));
 void                          eeconfig_update_keymap(const keymap_config_t *keymap_config) __attribute__((nonnull));
 
 #ifdef AUDIO_ENABLE
-#    ifndef __SDCC
 typedef union audio_config_t audio_config_t;
-#    endif
 void                         eeconfig_read_audio(audio_config_t *audio_config) __attribute__((nonnull));
 void                         eeconfig_update_audio(const audio_config_t *audio_config) __attribute__((nonnull));
 #endif // AUDIO_ENABLE
 
 #ifdef UNICODE_COMMON_ENABLE
-#    ifndef __SDCC
 typedef union unicode_config_t unicode_config_t;
-#    endif
 void                           eeconfig_read_unicode_mode(unicode_config_t *unicode_config) __attribute__((nonnull));
 void                           eeconfig_update_unicode_mode(const unicode_config_t *unicode_config) __attribute__((nonnull));
 #endif // UNICODE_COMMON_ENABLE
 
 #ifdef BACKLIGHT_ENABLE
-#    ifndef __SDCC
 typedef union backlight_config_t backlight_config_t;
-#    endif
 void                             eeconfig_read_backlight(backlight_config_t *backlight_config) __attribute__((nonnull));
 void                             eeconfig_update_backlight(const backlight_config_t *backlight_config) __attribute__((nonnull));
 #endif // BACKLIGHT_ENABLE
@@ -113,25 +100,19 @@ void    eeconfig_update_steno_mode(uint8_t val);
 #endif // STENO_ENABLE
 
 #ifdef RGB_MATRIX_ENABLE
-#    ifndef __SDCC
 typedef union rgb_config_t rgb_config_t;
-#    endif
 void                       eeconfig_read_rgb_matrix(rgb_config_t *rgb_matrix_config) __attribute__((nonnull));
 void                       eeconfig_update_rgb_matrix(const rgb_config_t *rgb_matrix_config) __attribute__((nonnull));
 #endif // RGB_MATRIX_ENABLE
 
 #ifdef LED_MATRIX_ENABLE
-#    ifndef __SDCC
 typedef union led_eeconfig_t led_eeconfig_t;
-#    endif
 void                         eeconfig_read_led_matrix(led_eeconfig_t *led_matrix_config) __attribute__((nonnull));
 void                         eeconfig_update_led_matrix(const led_eeconfig_t *led_matrix_config) __attribute__((nonnull));
 #endif // LED_MATRIX_ENABLE
 
 #ifdef RGBLIGHT_ENABLE
-#    ifndef __SDCC
 typedef union rgblight_config_t rgblight_config_t;
-#    endif
 void                            eeconfig_read_rgblight(rgblight_config_t *rgblight_config) __attribute__((nonnull));
 void                            eeconfig_update_rgblight(const rgblight_config_t *rgblight_config) __attribute__((nonnull));
 #endif // RGBLIGHT_ENABLE
@@ -147,17 +128,13 @@ void     eeconfig_update_user(uint32_t val);
 #endif // (EECONFIG_USER_DATA_SIZE) == 0
 
 #ifdef HAPTIC_ENABLE
-#    ifndef __SDCC
 typedef union haptic_config_t haptic_config_t;
-#    endif
 void                          eeconfig_read_haptic(haptic_config_t *haptic_config) __attribute__((nonnull));
 void                          eeconfig_update_haptic(const haptic_config_t *haptic_config) __attribute__((nonnull));
 #endif
 
 #ifdef CONNECTION_ENABLE
-#    ifndef __SDCC
 typedef union connection_config_t connection_config_t;
-#    endif
 void                              eeconfig_read_connection(connection_config_t *config);
 void                              eeconfig_update_connection(const connection_config_t *config);
 #endif
