@@ -1,6 +1,6 @@
 # Builds evision_wch_stone.bin in the directory above: the stepping stone that evision_wch_switch.py flashes through
-# the Evision bootloader to start the WCH bootloader of the CH555. Needs SDCC 4.6.0 (sdcc on PATH, or SDCC=path) and
-# Python 3.
+# the Evision bootloader to start the WCH bootloader of the CH555. Needs SDCC 4.6.5-r17322-96-g45cbaa261 (sdcc on
+# PATH, or SDCC=path) and Python 3.
 SDCC ?= sdcc
 SDCCFLAGS = -mmcs51 --code-loc 0x3027 --code-size 0xEFC0 --xram-loc 0x0100 --xram-size 0x0F00 -I../../lib/ch555
 OUT = ../evision_wch_stone.bin

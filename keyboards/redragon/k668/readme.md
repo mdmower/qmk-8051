@@ -27,7 +27,7 @@ Enter the Sinowealth ISP bootloader (`0603:1020`) in one of three ways:
 ## Keymaps and Lighting
 
 - **Keymaps:** `default` and `via` ([redragon_k668_via.json](keymaps/via/redragon_k668_via.json), ~1220 bytes available for macros).
-- **Free flash space:** 22.0 KB (`default`, store at `0xEA00–0xEDFF`), 10.7 KB (`via`, store at `0xDE00–0xEDFF`).
+- **Free flash space:** 22.5 KB (`default`, store at `0xEA00–0xEDFF`), 11.2 KB (`via`, store at `0xDE00–0xEDFF`).
 - **Base layer:** Full-size ANSI layout (`LAYOUT_fullsize_ansi`) plus four dedicated keys above the numpad: **Mute**, **Calculator**, **Lock Screen** (`Win+L`), and **Show Desktop** (`Win+D`). Lock Screen and Show Desktop remain active even when Win Lock is enabled.
 - **Fn layer:**
     - **Fn+F1 / Fn+F2:** Decrease / increase key lighting brightness.

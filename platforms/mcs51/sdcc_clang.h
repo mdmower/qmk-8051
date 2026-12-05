@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 /*
- * SDCC's keywords for clang, which sdcc_cc.py runs on the preprocessed source to find the weak definitions and the
- * constructs of sdcc_check.query. Never part of a firmware build.
+ * SDCC's keywords for clang, which sdcc_cc.py runs on the preprocessed source to find the weak definitions. Never
+ * part of a firmware build.
  */
 #pragma once
 

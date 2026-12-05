@@ -4,9 +4,9 @@
 """GCC-style compiler driver for SDCC (MCS-51), used as $(CC) by QMK's build rules.
 
 QMK's rules call the compiler as GCC: `-c SRC -o OBJ` with `-include`, `-MMD -MP -MF`, and the link as
-`OBJ... --output ELF`. This driver runs SDCC for these. Where SDCC does not take QMK's C, the QMK core is edited
-(standard C, or `#ifdef __SDCC`); two things that need a C compiler's view of the source are done with clang,
-which reads the same preprocessed text as SDCC:
+`OBJ... --output ELF`. This driver runs SDCC for these. Where QMK uses C that SDCC doesn't accept, QMK core is
+updated directly (using standard C or `#ifdef __SDCC`). Detecting weak definitions requires a C frontend, so clang
+runs on the same preprocessed source that SDCC compiles.
 
 Compile (`-c`):
   1. Preprocess with sdcpp (`sdcc -E`) with GCC attributes kept (QMK_SDCC_ATTRIBUTES; sdcc_compat.h removes them
@@ -15,13 +15,10 @@ Compile (`-c`):
   2. Weak symbols: clang (target AVR: 16-bit int, 1-byte alignment, as SDCC's MCS-51 code; unsigned char, as
      SDCC's; SDCC's keywords from sdcc_clang.h) compiles OBJ.clang.i to LLVM bitcode; its weak definitions (llvm-nm:
      W, V) are listed in OBJ.weak.
-  3. clang-query (sdcc_check.query) on OBJ.clang.i: an error for each construct that SDCC 4.6.0 compiles to wrong
-     code without an error of its own.
-  4. Compile the source to OBJ.asm (`sdcc -S`). A file with weak definitions is compiled with --nopurity:
+  3. Compile the source to OBJ.asm (`sdcc -S`). A file with weak definitions is compiled with --nopurity:
      otherwise SDCC drops calls to an empty function defined in the same file, and the weak definition would
-     replace the one linked from another file. Then check_asm() on OBJ.asm: an error for each use of DPTR after a
-     call of ___gptr_cmp, which SDCC 4.6.0 emits without an error of its own.
-  5. Assemble OBJ.asm to OBJ (sdas8051; SDCC's .rel format).
+     replace the one linked from another file.
+  4. Assemble OBJ.asm to OBJ (sdas8051; SDCC's .rel format).
   With --codeseg-per-object the code of each object is its own area, CSEG_ and the object's path, so that the
   linker places the objects' code around absolute code areas (an MCU's reserved addresses, in its vendor files)
   instead of one code area that must fit between them. The link then orders the objects (step 4).
@@ -39,17 +36,16 @@ Link (`--output ELF`):
      it, matches the linked code.
   3. Link with sdcc (the module with main() first) to ELF's name with .ihx, then convert the .ihx to ELF with
      objcopy, so that QMK's .hex/.bin rules work. An undefined global stops the link (sdld only warns).
-  4. With per-object code areas and absolute code areas: sdld places the relocatable areas one after another in
-     link order; an area that would overlap an absolute area goes past it, to an address up to 31 bytes after
-     its end (sdld scans a bitmap in 32-bit words), which leaves the space before the absolute area unused. So
-     the link runs twice: the first time with the code size relaxed to 64 KB, only for the end of the areas that
-     precede the objects' (HOME, GSINIT, GSFINAL, CSEG, CONST, XINIT, main's) in its map; then the objects are
-     ordered so that each space is filled with the largest areas that fit (`pack_code_areas`, area sizes from
-     the .rel files; after a skipped absolute area the next address is taken as 32 bytes after its end, which
-     the real one never exceeds), and the link runs again with the code size given.
+  4. When both per-object and absolute code areas are present, sdld places relocatable areas sequentially in link
+     order. If an area would overlap an absolute area, sdld skips to the first free address after it, leaving the
+     gap before the absolute area unused. To reclaim these gaps, linking runs in two passes. The first pass relaxes
+     the code-size limit to 64 KB solely to find from the map file where the areas preceding the object files end
+     (HOME, GSINIT, GSFINAL, CSEG, CONST, XINIT, and main's). Next, `pack_code_areas` reads the area sizes from the
+     .rel files and reorders the objects to fill each gap with the largest areas that fit, and the second pass links
+     with the requested code-size limit.
 
 Other GCC options that SDCC does not have (-W, -O, -f, -g, -std, -l, -Wl) are ignored; the platform sets SDCC's
-own options (platform.mk). clang, clang-query and llvm-nm: CLANG, CLANG_QUERY, LLVM_NM.
+own options (platform.mk). clang and llvm-nm: CLANG, LLVM_NM.
 """
 import os
 import re
@@ -61,30 +57,9 @@ SDCC = os.environ.get("SDCC", "sdcc")
 SDAS = os.environ.get("SDAS", "sdas8051")
 OBJCOPY = os.environ.get("OBJCOPY_SDCC", "objcopy")
 CLANG = os.environ.get("CLANG", "clang")
-CLANG_QUERY = os.environ.get("CLANG_QUERY", "clang-query")
 LLVM_NM = os.environ.get("LLVM_NM", "llvm-nm")
 CLANG_FLAGS = ["--target=avr", "-x", "c", "-std=gnu11", "-funsigned-char", "-w", "-include",
                os.path.join(HERE, "sdcc_clang.h")]
-CHECKS = {
-    "sdcc-struct-return": "struct or union returned from an expression other than a variable (assign it to a "
-                          "local variable and return that)",
-    "sdcc-struct-return-twice": "one struct or union variable returned by two return statements (return it once)",
-    "sdcc-struct-conditional": "struct-valued ?: with an operand other than a variable, a member or a compound literal "
-                               "(use if/else)",
-    "sdcc-struct-argument": "struct argument other than a variable, a member, an element of an array variable or a "
-                            "compound literal (copy it to a local variable and pass that)",
-    "sdcc-static-compound-literal": "address of a compound literal at file scope (use a named object)",
-    "sdcc-anonymous-member-init": "initializer that names a member of an anonymous struct or union (assign the "
-                                  "members)",
-    "sdcc-void-pointer-arithmetic": "arithmetic on a void pointer (use a uint8_t pointer)",
-    "sdcc-sizeof-void": "sizeof (void) or sizeof of a void expression (use 1)",
-    "sdcc-block-extern": "extern declaration in a block (declare it at file scope)",
-    "sdcc-assignment-value": "value of an assignment to an 8-bit object from the other signedness or from a negative "
-                             "constant (assign, then read the object)",
-    "sdcc-char-constant": "bitwise operator between a negative constant and a constant expression (write the result "
-                          "as one literal)",
-}
-
 # SDCC options that take a separate value
 VALUE_OPTS = {
     "--iram-size", "--xram-size", "--xram-loc", "--code-size", "--code-loc", "--stack-loc", "--stack-size",
@@ -176,7 +151,7 @@ def tool(cmd, **kw):
     try:
         return subprocess.run(cmd, **kw)
     except FileNotFoundError:
-        die("%s not found: the MCS-51 build needs clang, clang-query and llvm-nm (LLVM)" % cmd[0])
+        die("%s not found: the MCS-51 build needs clang and llvm-nm (LLVM)" % cmd[0])
 
 
 # Tokens of preprocessed C for blank_sdcc_asm()
@@ -208,8 +183,8 @@ def blank_sdcc_asm(text):
     return bytes(out)
 
 
-def clang_analysis(src, ana, base):
-    """Weak definitions of the preprocessed file ana (clang, llvm-nm); dies at a construct of sdcc_check.query."""
+def weak_definitions(src, ana, base):
+    """Weak definitions of the preprocessed file ana (clang, llvm-nm)"""
     bc = base + ".clang.bc"
     r = tool([CLANG] + CLANG_FLAGS + ["-emit-llvm", "-c", ana, "-o", bc], stderr=subprocess.PIPE)
     if r.returncode != 0:
@@ -222,88 +197,7 @@ def clang_analysis(src, ana, base):
         parts = line.split()
         if len(parts) >= 2 and parts[1] in ("W", "V"):
             weak.add(parts[0])
-    r = tool([CLANG_QUERY, "-f", os.path.join(HERE, "sdcc_check.query"), ana, "--"] + CLANG_FLAGS,
-             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    found = []
-    for line in r.stdout.decode(errors="replace").splitlines():
-        m = re.match(r'^(.*?:\d+:\d+): note: "(sdcc-[a-z-]+)" binds here', line)
-        if m and m.group(2) in CHECKS:
-            found.append("%s: %s" % (m.group(1), CHECKS[m.group(2)]))
-    # clang-query stops at a command it cannot parse, so the matchers after it have not run, whatever matched before.
-    if r.returncode != 0:
-        die("%s: clang-query failed:\n%s" % (src, r.stdout.decode(errors="replace")[-2000:]))
-    if found:
-        die("%s: SDCC 4.6.0 compiles these to wrong code:\n  %s" % (src, "\n  ".join(sorted(set(found)))))
     return weak
-
-
-# A comparison of generic pointers whose result goes to xdata (a variable, or a parameter of a called function): SDCC
-# 4.6.0 loads DPTR with the result's address, passes the first pointer to ___gptr_cmp in DPL, DPH and B, and stores
-# the result through DPTR, so that it goes to the object that the pointer names. Confirmed in s51.
-GPTR_CMP_CHECK = ("result of a comparison of generic pointers stored in xdata, also as an argument (store constants "
-                  "in an if/else on the comparison)")
-ASM_LABEL_RE = re.compile(r"^\s*(\d+\$|[A-Za-z_.][\w$.]*)::?")
-ASM_C_LINE_RE = re.compile(r"^;\s*(\S.*?):(\d+):")
-COND_JUMPS = {"jz", "jnz", "jc", "jnc", "jb", "jnb", "jbc", "cjne", "djnz"}
-JUMPS = {"sjmp", "ajmp", "ljmp"}
-DPTR_PARTS = {"dptr": 3, "dpl": 1, "dph": 2}
-
-
-def check_asm(src, asm):
-    """Dies at a use of DPTR (@dptr, @a+dptr, inc dptr) that a path from a call of ___gptr_cmp reaches before DPL and
-    DPH are both loaded, a call, or a return."""
-    with open(asm, errors="replace") as f:
-        lines = f.read().splitlines()
-    # sdas takes a local label (digits and $) as valid between the labels of other forms around it, so it is kept
-    # with the number of that scope.
-    code, labels, scope = [], {}, 0
-    for n, line in enumerate(lines):
-        c = line.split(";", 1)[0]
-        m = ASM_LABEL_RE.match(c)
-        if m:
-            if m.group(1)[0].isdigit():
-                labels[(scope, m.group(1))] = len(code)
-            else:
-                scope += 1
-                labels[m.group(1)] = len(code)
-            c = c[m.end():]
-        parts = c.split(None, 1)
-        if parts and not parts[0].startswith("."):
-            ops = [o.strip() for o in parts[1].split(",")] if len(parts) > 1 else []
-            target = ops[-1] if ops else ""
-            code.append((n, parts[0].lower(), ops, (scope, target) if target[:1].isdigit() else target))
-    found = []
-    for i, (call, op, ops, _) in enumerate(code):
-        if op not in ("lcall", "acall") or ops != ["___gptr_cmp"]:
-            continue
-        todo, seen = [(i + 1, 0)], set()
-        while todo:
-            j, loaded = todo.pop()
-            while j < len(code) and (j, loaded) not in seen:
-                seen.add((j, loaded))
-                n, op, ops, target = code[j]
-                low = [o.lower() for o in ops]
-                if op in ("mov", "pop") and low and low[0] in DPTR_PARTS:
-                    loaded |= DPTR_PARTS[low[0]]
-                    if loaded == 3:
-                        break
-                elif any(o in ("dptr", "@dptr", "@a+dptr") for o in low):
-                    where = next((m for m in map(ASM_C_LINE_RE.match, reversed(lines[:call])) if m), None)
-                    found.append("%s%s:%d: %s" % ("%s:%s: " % where.groups() if where else "", asm, n + 1,
-                                                  GPTR_CMP_CHECK))
-                    break
-                if op in ("lcall", "acall", "ret", "reti"):
-                    break
-                if op in JUMPS:
-                    if target not in labels:
-                        break
-                    j = labels[target]
-                    continue
-                if op in COND_JUMPS and target in labels:
-                    todo.append((labels[target], loaded))
-                j += 1
-    if found:
-        die("%s: SDCC 4.6.0 compiles these to wrong code:\n  %s" % (src, "\n  ".join(found)))
 
 
 def code_area_name(obj):
@@ -332,7 +226,7 @@ def compile_c(args):
         sys.exit(r.returncode)
     with open(ana, "wb") as f:
         f.write(blank_sdcc_asm(r.stdout))
-    weak = clang_analysis(src, ana, base)
+    weak = weak_definitions(src, ana, base)
     weak_file = base + ".weak"
     if weak:
         with open(weak_file, "w") as f:
@@ -346,7 +240,6 @@ def compile_c(args):
         cc += ["--codeseg", code_area_name(obj)]
     asm = base + ".asm"
     run([SDCC, "-S"] + cc + args.pp + [src, "-o", asm])
-    check_asm(src, asm)
     if args.mode == "asm":
         return
     run([SDAS, "-plosgffw", obj, asm])
@@ -630,7 +523,9 @@ def dce(mods, keep):
 
 REL_AREA_RE = re.compile(r"^A (\S+) size ([0-9A-Fa-f]+) flags ([0-9A-Fa-f]+) addr ([0-9A-Fa-f]+)")
 MAP_AREA_RE = re.compile(r"^(\S+)\s+([0-9A-F]{8})\s+([0-9A-F]{8})\s+=\s+\d+\. bytes \((ABS|REL),CON,CODE\)")
-AREA_ABS, AREA_CODE = 0x08, 0x20
+# Area flag bits in .rel headers (from sdas asxxxx.h): 0x08 distinguishes A_ABS (0x0808) from A_REL (0x0800); A_CODE is
+# 0x20000.
+AREA_ABS, AREA_CODE = 0x08, 0x20000
 
 
 def rel_areas(rel):
@@ -665,10 +560,6 @@ def code_layout(rels):
     return sorted(set(holes)), items, main_area
 
 
-# The address sdld gives an area that it moves past an absolute area is at most this far after the area's end
-SKIP_SLACK = 32
-
-
 def pack_code_areas(rels, layout, map_path):
     """Link order of rels (the first stays first) in which the objects' code areas fill the code space before
     each absolute code area, from layout (code_layout) and the first link's map."""
@@ -684,14 +575,14 @@ def pack_code_areas(rels, layout, map_path):
     order, cur = [], end
     items.sort(key=lambda it: (-it[0], it[1]))
     while items:
-        ahead = [h for h in holes if h[1] + SKIP_SLACK > cur]
+        ahead = [h for h in holes if h[1] > cur]
         if ahead and ahead[0][0] <= cur:
-            cur = ahead[0][1] + SKIP_SLACK
+            cur = ahead[0][1]
             continue
         space = ahead[0][0] - cur if ahead else None
         pick = next((it for it in items if space is None or it[0] <= space), None)
         if pick is None:
-            cur = ahead[0][1] + SKIP_SLACK
+            cur = ahead[0][1]
             continue
         items.remove(pick)
         order.append(pick[2])

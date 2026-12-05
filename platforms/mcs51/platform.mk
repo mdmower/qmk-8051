@@ -3,9 +3,9 @@
 # MCS-51 (8051) with SDCC.
 #
 # $(CC) is sdcc_cc.py: a driver that accepts GCC's options and runs SDCC, so that QMK's compile and link rules
-# work unchanged. It resolves weak symbols at the link, removes unused functions there and stops the build at
-# constructs that SDCC compiles incorrectly; it needs clang, clang-query and llvm-nm besides SDCC. The link
-# writes $(TARGET).ihx and converts it to $(TARGET).elf, from which the .hex and .bin rules make the firmware.
+# work unchanged. It resolves weak symbols at the link and removes unused functions there; it needs clang and
+# llvm-nm besides SDCC. The link writes $(TARGET).ihx and converts it to $(TARGET).elf, from which the .hex and .bin
+# rules make the firmware.
 
 # Compiler settings
 #
@@ -22,6 +22,14 @@ EVISION_FLASH = $(TOP_DIR)/util/evision_flash.py
 SINOWEALTH_FLASH = $(TOP_DIR)/util/sinowealth_flash.py
 WCH_ISP_FLASH = $(TOP_DIR)/util/wch_isp.py
 EEP =
+
+# Require a release of the mdmower SDCC fork: upstream SDCC silently miscompiles some C constructs, and sdcc_cc.py
+# relies on .rel area flags from newer SDCC and the fork's linker placement. Fork releases print "/mdmower-" in
+# --version.
+MCS51_SDCC_VERSION := $(shell $(CC) --version 2>/dev/null)
+ifeq ($(findstring /mdmower-,$(MCS51_SDCC_VERSION)),)
+    $(call CATASTROPHIC_ERROR,Unsupported SDCC,Install SDCC from https://github.com/mdmower/sdcc/releases (found: $(MCS51_SDCC_VERSION)))
+endif
 
 MCUFLAGS = -mmcs51 --model-large
 MCUFLAGS += --iram-size $(IRAM_SIZE) --xram-size $(XRAM_SIZE) --xram-loc $(XRAM_LOC) --code-size $(CODE_SIZE)

@@ -27,7 +27,7 @@ Enter the Evision bootloader (`0c45:7687`) in one of three ways:
 ## Keymaps and Lighting
 
 - **Keymaps:** `default`, `via` ([redragon_k552_via.json](keymaps/via/redragon_k552_via.json), ~1420 bytes available for macros), and `via_isp` (for the [WCH ISP bootloader](../../../docs/wch_isp_bootloader.md)).
-- **Free flash space:** 23.4 KB (`default`), 9.5 KB (`via`, store at `0xDF40`), 13.3 KB (`via_isp`, store at `0xDF80`).
+- **Free flash space:** 23.7 KB (`default`), 9.7 KB (`via`, store at `0xDF40`), 13.6 KB (`via_isp`, store at `0xDF80`).
 - **Base layer:** Standard ANSI TKL layout (`LAYOUT_tkl_ansi`).
 - **Fn layer:**
     - **Fn+F1–F12:** Media Player (`F1`), Volume Down (`F2`), Volume Up (`F3`), Mute (`F4`), Stop (`F5`), Previous (`F6`), Play/Pause (`F7`), Next (`F8`), Mail (`F9`), Browser Home (`F10`), Calculator (`F11`), Search (`F12`).

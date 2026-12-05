@@ -26,7 +26,7 @@ Enter the Evision bootloader (`0c45:7687`) in one of three ways:
 
 ## Keymaps
 
-See [Using the Keyboard](../../../readme.md#using-the-keyboard) for VIA setup, settings persistence, and the full list of key and side lighting modes. Remaining free flash space in the application region is 19.0 KB (`default`), 11.5 KB (`macro`, store at `0xDF40`), 3.9 KB (`via`, store at `0xDF40`), and 7.9 KB (`via_isp`, store at `0xDF80`).
+See [Using the Keyboard](../../../readme.md#using-the-keyboard) for VIA setup, settings persistence, and the full list of key and side lighting modes. Remaining free flash space in the application region is 19.5 KB (`default`), 12.0 KB (`macro`, store at `0xDF40`), 4.5 KB (`via`, store at `0xDF40`), and 8.7 KB (`via_isp`, store at `0xDF80`).
 
 ### `default` and `via`
 

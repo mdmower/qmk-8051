@@ -263,19 +263,19 @@ See the [MCS-51 Platform Development Guide](docs/platformdev_mcs51.md) for detai
 
 ### Building with a Local Toolchain
 
-Instead of using Docker (`util/mcs51_build.py`), you can install the required toolchain on Linux: **SDCC 4.6.0** (exact version required), `clang`, `clang-query`, `llvm-nm`, `binutils`, and the QMK CLI.
+Instead of using Docker (`util/mcs51_build.py`), you can install the required toolchain on Linux: **SDCC 4.6.5-r17322-96-g45cbaa261** from [mdmower/sdcc releases](https://github.com/mdmower/sdcc/releases) (the build requires a release from this fork), `clang`, `llvm-nm`, `binutils`, and the QMK CLI.
 
 ```sh
 # Install system packages (Debian/Ubuntu)
-sudo apt install binutils bzip2 clang clang-tools curl libstdc++6 llvm make python3 python3-venv python-is-python3 wget
+sudo apt install binutils bzip2 clang curl llvm make python3 python3-venv python-is-python3 wget
 
 # Install QMK CLI to ~/.local/bin
 curl -fsSL https://install.qmk.fm | sh
 
-# Install SDCC 4.6.0 to ~/.local/sdcc-4.6.0
-wget -O /tmp/sdcc-4.6.0.tar.bz2 https://sourceforge.net/projects/sdcc/files/sdcc-linux-amd64/4.6.0/sdcc-4.6.0-amd64-unknown-linux2.5.tar.bz2/download
-tar -xjf /tmp/sdcc-4.6.0.tar.bz2 -C ~/.local
-echo 'export PATH="$HOME/.local/sdcc-4.6.0/bin:$HOME/.local/bin:$PATH"' >> ~/.bashrc
+# Install SDCC 4.6.5-r17322-96-g45cbaa261 to ~/.local/sdcc-4.6.5-r17322-96-g45cbaa261
+wget -O /tmp/sdcc-4.6.5-r17322-96-g45cbaa261.tar.bz2 https://github.com/mdmower/sdcc/releases/download/4.6.5-r17322-96-g45cbaa261/sdcc-4.6.5-r17322-96-g45cbaa261-linux-amd64.tar.bz2
+tar -xjf /tmp/sdcc-4.6.5-r17322-96-g45cbaa261.tar.bz2 -C ~/.local
+echo 'export PATH="$HOME/.local/sdcc-4.6.5-r17322-96-g45cbaa261/bin:$HOME/.local/bin:$PATH"' >> ~/.bashrc
 ```
 
 In a new shell from the repository root, build with `qmk compile`:

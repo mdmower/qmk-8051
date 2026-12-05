@@ -27,7 +27,7 @@ With the mode switch at **OFF**, enter the Sinowealth ISP bootloader (`0603:1020
 ## Keymaps and Lighting
 
 - **Keymaps:** `default` and `via` ([redragon_k686_via.json](keymaps/via/redragon_k686_via.json), ~1050 bytes available for macros). The `via` keymap has the four layers of `default`. Layers 0 and 1 are the WIN base and Fn layers, and layers 2 and 3 are the MAC base and Fn layers.
-- **Free flash space:** 16.8 KB (`default`, store at `0xEA00–0xEDFF`), 4.6 KB (`via`, store at `0xDE00–0xEDFF`).
+- **Free flash space:** 17.6 KB (`default`, store at `0xEA00–0xEDFF`), 5.4 KB (`via`, store at `0xDE00–0xEDFF`).
 - **Base layer:** 98-key ANSI layout (`LAYOUT_1800_ansi`) and the knob at the top right.
 - **Mode switch:** **OFF** selects wired USB mode, **2.4G** connects to the USB receiver, and **BT** connects to the host on the selected Bluetooth channel (BT1–BT3, advertising as "K686 Eisa Pro BT5.0" for Bluetooth LE and "K686 Eisa Pro BT3.0" for classic Bluetooth). In **2.4G** and **BT** modes, the USB port is used only for charging.
 - **MAC/WIN switch:** At **WIN**, F1–F12 send F1–F12, and Fn+F1–F12 send the functions on the keycaps. At **MAC**, F1–F12 send the Mac functions, Fn+F1–F12 send F1–F12, and Left Win, Left Alt, Right Alt, and Right Ctrl send Option, Command, Right Command, and Right Option. At MAC the keyboard also turns Win Lock off.

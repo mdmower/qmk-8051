@@ -2,7 +2,7 @@
 
 The `mcs51` platform supports keyboards built around 8051 microcontrollers. Because 8051 targets are compiled with [SDCC](https://sdcc.sourceforge.net/) rather than GCC, the build pipeline, C dialect, and memory model differ from QMK's AVR and Arm platforms. This guide covers how the MCS-51 build works, what to keep in mind when writing code for SDCC, how the platform is organized, and how to add support for another 8051 MCU.
 
-**SDCC 4.6.0 is required.**
+**Building requires SDCC from [mdmower/sdcc](https://github.com/mdmower/sdcc)**, a fork of SDCC's development version with fixes for bugs triggered by QMK. This tree is built and tested with release 4.6.5-r17322-96-g45cbaa261; Linux binaries are available on the [releases page](https://github.com/mdmower/sdcc/releases). The build checks `sdcc --version` and fails if it is not a release from this fork.
 
 ## Supported MCUs and Bootloaders
 
@@ -35,12 +35,11 @@ For `evision-oem`, `sinowealth-isp`, and `wch-isp`, the corresponding tool in `u
 
 QMK's makefiles invoke `$(CC)` using GCC command-line flags. On the `mcs51` platform, `$(CC)` points to [platforms/mcs51/sdcc_cc.py](../platforms/mcs51/sdcc_cc.py), a wrapper that translates GCC options for SDCC and converts SDCC's `.ihx` linker output into an ELF binary so QMK's standard `.bin` and `.hex` rules work without modification.
 
-The compiler driver also performs four steps that SDCC does not provide natively:
+The compiler driver also performs three steps that SDCC does not provide natively:
 
 - **Weak symbol resolution:** QMK relies heavily on `__attribute__((weak))` functions for user and keyboard overrides, which SDCC does not support. During compilation, the driver parses each preprocessed source file with `clang` (blanking out SDCC `__asm ... __endasm;` blocks) to record weak definitions. At link time, when both strong and weak definitions of a symbol exist, the driver strips the weak definitions before invoking SDCC's linker. Any translation unit containing weak definitions is compiled with `--nopurity` so SDCC does not inline or elide calls to empty default hooks within the same file.
-- **Static checks for SDCC codegen bugs:** SDCC 4.6.0 silently miscompiles several valid C constructs. The driver runs `clang-query` with the AST matchers in [platforms/mcs51/sdcc_check.query](../platforms/mcs51/sdcc_check.query) on every compiled file and stops the build if a match is found. It also checks SDCC's assembly output for a miscompilation that `clang-query` cannot detect in C source (see [Constructs Miscompiled by SDCC](#constructs-miscompiled-by-sdcc)).
 - **Dead function elimination:** Unlike GCC's `--gc-sections`, SDCC's linker includes every function from every linked object file—including unused `static inline` functions emitted from headers into each translation unit. Before linking, the driver builds a call/reference graph from the `.rel` and `.asm` files and strips unreachable functions, logging the removed symbols to `.build/<target>.dce.txt`.
-- **Code placement around reserved flash ranges:** When `--codeseg-per-object` is enabled in `CFLAGS` (as on the SH68F90A), each object file is placed in its own code segment (`CSEG_<object>`). By default, when SDCC's linker encounters a fixed-address segment (`flash_reserved.c`), any segment that would overlap the fixed range is placed up to 31 bytes past its end, leaving the space before the fixed range unused. To avoid wasting flash, the driver performs a two-pass link: the first pass discovers where the fixed segments end, and the second pass reorders object files to pack the largest fitting code segments into each gap (placing any object larger than the space between two fixed segments after the last one).
+- **Code placement around reserved flash ranges:** When `--codeseg-per-object` is enabled in `CFLAGS` (as on the SH68F90A), each object file is placed in its own code segment (`CSEG_<object>`). By default, when SDCC's linker encounters a fixed-address segment (`flash_reserved.c`), any segment that would overlap the fixed range is placed at the first free address after it, leaving the space before the fixed range unused. To avoid wasting flash, the driver performs a two-pass link: the first pass discovers where the fixed segments end, and the second pass reorders object files to pack the largest fitting code segments into each gap (placing any object larger than the space between two fixed segments after the last one).
 
 ### Build Options (`rules.mk`)
 
@@ -67,25 +66,6 @@ Keep the following SDCC language limitations in mind:
 - **Unsupported GCC extensions:** SDCC rejects `case A ... B:` case ranges, casts to union types, variable-length arrays (VLAs), and empty structs.
 - **Zero-initializing structs with leading arrays:** If a struct's first member is an array, initialize it with `{{0}}` rather than `{0}` (SDCC rejects `{0}` with `error 69: struct/union/array '': initialization needs curly braces`).
 - **Printf and console output:** When `NO_PRINT` is not defined, debug output uses SDCC's built-in `printf()` routed to the MCU's UART via `putchar()` rather than QMK's `lib/printf`.
-
-### Constructs Miscompiled by SDCC
-
-The compiler driver rejects the following C constructs at build time because SDCC 4.6.0 generates faulty code for them without warning:
-
-| Disallowed Construct                                                                                                                                      | Workaround                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Returning a struct or union from anything other than a variable (such as `return f();` or `return *p;`)                                                   | Assign the result to a local variable first, then `return` it.      |
-| Returning the same local struct or union variable from multiple `return` statements in one function                                                       | Use a single `return` statement for that variable.                  |
-| Using a struct-valued ternary (`?:`) with an operand other than a variable, a member access, or a compound literal (such as `c ? x : f()` or `c ? x : *p`) | Replace the ternary expression with `if` / `else`.                  |
-| Passing a struct argument other than a variable, a member access, an element of an array variable, or a compound literal (such as `use(f())` or `use(*p)`) | Copy the struct into a local variable and pass the local variable.  |
-| Taking the address of a compound literal at file scope (`&(T){...}`)                                                                                      | Define a named `static` object and take its address.                |
-| Using a designated initializer for a member of an anonymous struct or union inside a union, or of an anonymous union inside a struct                      | Assign the members at runtime instead.                              |
-| Performing pointer arithmetic on `void *` (SDCC treats `sizeof(void)` as `0`, so the pointer does not advance)                                            | Cast to `uint8_t *` before adding an offset.                        |
-| Evaluating `sizeof(void)` or `sizeof` on a `void` expression (evaluates to `0` in SDCC)                                                                   | Use `1` explicitly.                                                 |
-| Declaring an `extern` variable inside a function block                                                                                                    | Move the `extern` declaration to file scope.                        |
-| Chaining an assignment to an 8-bit variable from a value of opposite signedness or a negative constant (`i = u8 = s8;`)                                   | Perform the assignment in a separate statement before reading `u8`. |
-| Applying a bitwise operator between a negative constant and a compound constant expression (`-1 & (30 * 8)`)                                              | Replace the expression with a single precomputed literal.           |
-| Storing the result of a generic pointer comparison (`==`, `<`) in an `__xdata` variable, or passing it as a later argument (`f(x, p == q)`)     | Store constants in an `if` / `else` on the comparison.              |
 
 ### Reentrancy and Calling Conventions
 
@@ -135,12 +115,11 @@ When QMK core code requires changes to compile cleanly under SDCC:
 
 ### SDCC Bug Reports and Feature Requests
 
-The following upstream SDCC tickets are worked around in this repository (either in `sdcc_cc.py` / `sdcc_check.query` or under `#ifdef __SDCC`):
+The following upstream SDCC tickets are worked around in this repository (either in `sdcc_cc.py` or under `#ifdef __SDCC`):
 
 - [Feature Request 595: Weak linkage](https://sourceforge.net/p/sdcc/feature-requests/595/)
 - [Feature Request 1038: Compile case ranges as ranges instead of one case per value](https://sourceforge.net/p/sdcc/feature-requests/1038/)
 - [Bug 1900: calling inline function](https://sourceforge.net/p/sdcc/bugs/1900/)
-- [Bug 3857: Ternary operator in struct assignment using a function call fails](https://sourceforge.net/p/sdcc/bugs/3857/) (checked by the driver; no code in the build uses it)
 - [Bug 3886: Compiler don't create constant for compound literal](https://sourceforge.net/p/sdcc/bugs/3886/) (fixed after 4.6.0 in r16747)
 - [Bug 3979: error 147: excess elements in struct initializer](https://sourceforge.net/p/sdcc/bugs/3979/) (designated initializers into an anonymous struct: [comment 5099](https://sourceforge.net/p/sdcc/bugs/3979/#5099))
 - [Bug 4044: Initializer loses const qualifier](https://sourceforge.net/p/sdcc/bugs/4044/) (fixed after 4.6.0 in r16763)
