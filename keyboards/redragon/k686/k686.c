@@ -51,8 +51,9 @@ static void port_init(void) {
     P7CR  = 0x70;
 }
 
-/* Esc held at power-up starts the bootloader, before USB starts. Esc is on the strobe P6.0 and the input P7.0. */
-void keyboard_pre_init_kb(void) {
+/* Initialize the ports, then jump to the bootloader if Esc is held at power-up, before any other QMK code runs. Esc is
+ * at strobe P6.0, input P7.0. */
+void early_hardware_init_pre(void) {
     port_init();
 
     gpio_write_pin_low(PORT6_0);
@@ -61,8 +62,6 @@ void keyboard_pre_init_kb(void) {
         bootloader_jump();
     }
     gpio_write_pin_high(PORT6_0);
-
-    keyboard_pre_init_user();
 }
 
 void keyboard_post_init_kb(void) {

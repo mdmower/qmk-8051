@@ -30,9 +30,9 @@ static bool clear_armed = false;
 static uint16_t save_time;
 static bool     save_pending = false;
 
-/* Esc held at power-up starts the bootloader, before USB starts. Esc is on the column P0.0 and the row P4.0; P4 is
- * switched from LED drive to key input with pull-up for the read, and the mode registers are restored afterwards. */
-void keyboard_pre_init_kb(void) {
+/* Jump to the bootloader if Esc is held at power-up, before any other QMK code runs. Esc is at column P0.0, row P4.0.
+ * Temporarily switches P4 from LED drive to key input with a pull-up for the read, then restores the mode registers. */
+void early_hardware_init_pre(void) {
     uint8_t         p4_led_key = P4_LED_KEY;
     uint8_t         p4_mod_oc  = P4_MOD_OC;
     uint8_t         p0_mod_oc  = P0_MOD_OC;
@@ -55,8 +55,6 @@ void keyboard_pre_init_kb(void) {
     if (esc) {
         bootloader_jump();
     }
-
-    keyboard_pre_init_user();
 }
 
 void redragon_settings_changed(void) {

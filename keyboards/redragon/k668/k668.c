@@ -3,8 +3,9 @@
 #include "k668.h"
 #include "led_pwm.h"
 
-/* Esc held at power-up starts the bootloader, before USB starts. Esc is on the strobe P6.0 and the input P7.0. */
-void keyboard_pre_init_kb(void) {
+/* Jump to the bootloader if Esc is held at power-up, before any other QMK code runs. Esc is at strobe P6.0, input
+ * P7.0. */
+void early_hardware_init_pre(void) {
     gpio_set_pin_input_high(PORT7_0);
     gpio_set_pin_output(PORT6_0);
     gpio_write_pin_low(PORT6_0);
@@ -13,7 +14,9 @@ void keyboard_pre_init_kb(void) {
         bootloader_jump();
     }
     gpio_set_pin_input_high(PORT6_0);
+}
 
+void keyboard_pre_init_kb(void) {
     /* P5.5 and P5.6 are unused: inputs with pull-ups, so that they do not float */
     gpio_set_pin_input_high(PORT5_5);
     gpio_set_pin_input_high(PORT5_6);

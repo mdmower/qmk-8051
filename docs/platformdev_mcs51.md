@@ -90,6 +90,15 @@ Direct internal RAM (`0x08–0x7F`) is the tightest resource on the 8051. SDCC p
 
 On the Sinowealth SH68F90A, an undocumented hardware erratum causes `MOVX` instructions (external RAM accesses) to fail if placed at offsets `0x10FE–0x1107` within any 8 KB block of code flash. To prevent code from landing on those addresses, `platforms/mcs51/vendors/SINOWEALTH/flash_reserved.c` fills the seven 24-byte ranges `0x10F0–0x1107`, `0x30F0–0x3107`, ..., `0xD0F0–0xD107` with `0xA5` (the SH68F90A's `OVL` reset opcode), and the compiler driver packs object code around them. `util/sinowealth_flash.py check` verifies that these ranges contain only `0xA5`.
 
+### Early Initialization
+
+If your keyboard needs to run code before C startup initializes static and global variables, override `early_hardware_init_pre()`. This mirrors the ChibiOS hook (see [Arm/ChibiOS Early Initialization](platformdev_chibios_earlyinit.md)). `platforms/mcs51/platform.c` defines SDCC's `__sdcc_external_startup()` to call a weak default version, so a keyboard can do things like check a key at power-up and call `bootloader_jump()` before any other code runs.
+
+Keep two things in mind:
+
+- It runs before `platform_setup()` sets the clock to `F_CPU`, so `wait_us()` delays can be longer or shorter than requested.
+- Do not use static or global variables. They do not have their initial values yet, and C startup will overwrite anything you write to them.
+
 ### Interrupt Handlers
 
 SDCC only emits an interrupt vector entry in `__interrupt_vect` if the handler's prototype is visible when compiling `main.c`. Whenever a keyboard or driver defines an interrupt handler, register its header in `rules.mk`:

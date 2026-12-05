@@ -16,6 +16,18 @@
 
 #include "platform_deps.h"
 
+/* Override this in keyboard code to run before C startup initializes variables, matching ChibiOS. Runs before
+ * platform_setup() sets the clock. Do not use static or global variables: they are not initialized yet, and startup
+ * will overwrite anything written to them. */
+__attribute__((weak)) void early_hardware_init_pre(void) {}
+
+/* Called by SDCC startup code after setting SP and before initializing static and global variables. Returning 0 lets
+ * that initialization run. */
+unsigned char __sdcc_external_startup(void) {
+    early_hardware_init_pre();
+    return 0;
+}
+
 void platform_setup(void) {
     mcs51_clock_init();
 #ifndef NO_PRINT
