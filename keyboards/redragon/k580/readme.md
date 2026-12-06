@@ -9,8 +9,8 @@ Full-size ANSI mechanical keyboard (Vata RGB) with dedicated macro keys (`G1–G
 Before flashing for the first time, follow the [Getting Started guide](../../../readme.md#getting-started) to verify compatibility and back up your stock firmware:
 
 ```sh
-# Build the default keymap (or pass `via` or `macro`)
-python -I util/mcs51_build.py redragon/k580
+# Build the default keymap (or pass -km via or -km macro)
+qmk compile -kb redragon/k580 -km default
 
 # First flash from stock firmware (replaces the Evision bootloader with the WCH bootloader)
 python -I util/evision_wch_switch.py redragon_k580_default.bin k580_stock.bin

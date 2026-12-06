@@ -34,7 +34,7 @@ Every CH555 keymap builds for the WCH bootloader (`"bootloader": "wch-isp"` in `
 
 ```sh
 # Replace k580 with your keyboard directory (k551, k552, k580, k582, or k589)
-python3 -I util/mcs51_build.py redragon/k580 via
+qmk compile -kb redragon/k580 -km via
 ```
 
 The build validates the output image with `util/wch_isp.py check`.

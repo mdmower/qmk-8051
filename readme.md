@@ -25,19 +25,53 @@ Many Redragon keyboards have multiple hardware revisions (such as wireless varia
     - **Linux:** Install the udev rules so your user can access the keyboard's `hidraw` and USB device nodes, and confirm your user is in the `plugdev` group (view current groups with `groups`):
         ```sh
         sudo cp util/udev/70-redragon.rules /etc/udev/rules.d/
-        # Only needed for CH555 keyboards (like the K580):
+        # Additionally, for CH555 keyboards:
         sudo cp util/udev/70-wch-isp.rules /etc/udev/rules.d/
-        # Only needed for Sinowealth SH68F90A keyboards (like the K668):
+        # Additionally, for Sinowealth SH68F90A keyboards:
         sudo cp util/udev/70-sinowealth-isp.rules /etc/udev/rules.d/
         sudo udevadm control --reload && sudo udevadm trigger
         ```
     - **Windows:** Install Python from [python.org](https://www.python.org/downloads/windows/) or the Microsoft Store. You do not need extra drivers for the Evision or Sinowealth bootloaders. CH555 keyboards use the WCH ISP bootloader for QMK, which needs a WinUSB driver; see [WCH ISP Bootloader](docs/wch_isp_bootloader.md). Windows Smart App Control can block unsigned Python builds (such as those installed via `uv`) from loading required DLLs. Close any running Redragon software before backing up or flashing, and run commands in PowerShell.
-- **Docker** (or Docker Desktop on Windows) to build firmware in a container without installing compiler tools locally, or a [local SDCC + QMK toolchain](#building-with-a-local-toolchain).
-- **The `lib/lufa` git submodule:** Clone this repository with `--recurse-submodules`, or initialize the submodule in an existing clone:
-    ```sh
-    git submodule update --init lib/lufa
-    ```
+- **A build environment** (Linux, WSL, or Docker) and a clone of this repository. See [Build Environment](#build-environment) for setup instructions.
 - **A second keyboard** connected to your computer when flashing. Once the flash process erases the firmware (or enters the Evision bootloader on CH555 keyboards), the target keyboard cannot type until a firmware image is flashed.
+
+## Build Environment
+
+On Linux, build locally with the QMK CLI and a patched SDCC release, or use Docker. On Windows, build in WSL (using the Linux steps) or in Docker.
+
+### Linux
+
+1. Install the QMK CLI if you don't already have it (see [QMK's setup guide](https://docs.qmk.fm/newbs_getting_started)):
+    ```sh
+    curl -fsSL https://install.qmk.fm | sh
+    ```
+2. Clone this repository and its submodules with `qmk setup`. If you also use upstream QMK, say no when it asks to set this clone as your default QMK home; running `qmk` from inside `~/qmk-8051` will use this clone automatically.
+    ```sh
+    qmk setup mdmower/qmk-8051 -b mcs51 -H ~/qmk-8051
+    ```
+3. Install required packages and then install the patched SDCC release from [mdmower/sdcc](https://github.com/mdmower/sdcc) (which fixes SDCC bugs that QMK triggers):
+    ```sh
+    # Debian/Ubuntu
+    sudo apt install binutils clang llvm make python3
+
+    cd ~/qmk-8051
+    python3 -I util/mcs51_sdcc_install.py
+    ```
+    The script verifies the download's SHA-256 checksum and installs SDCC to `~/.local/sdcc-<version>`, or you can override the base path `~/.local` by passing `--prefix <path>`. If that version isn't first on your `PATH`, it will print the line to add to your shell startup file.
+
+### WSL
+
+Follow the Linux steps inside a WSL terminal. Because WSL cannot access the keyboard directly, run the backup and flash commands from PowerShell using a Windows clone of this repository, and pass the path to the firmware you built in WSL (for example, `\\wsl.localhost\Ubuntu\home\<user>\qmk-8051\redragon_k580_default.bin`).
+
+### Docker
+
+If you'd rather not install the toolchain locally, `util/mcs51_build.py` builds firmware inside a Docker container. All you need is Docker (or Docker Desktop on Windows) and a clone of this repository with the `lib/lufa` submodule:
+
+```sh
+git clone --recurse-submodules https://github.com/mdmower/qmk-8051.git
+# Or, in an existing clone:
+git submodule update --init lib/lufa
+```
 
 ## Getting Started
 
@@ -77,17 +111,24 @@ The script reboots the keyboard into the Sinowealth ISP bootloader, reads the fl
 
 ### 2. Build QMK
 
-`util/mcs51_build.py` builds the firmware inside a Docker container (building the container image takes a few minutes on the first run):
+Build with `qmk compile`:
 
 ```sh
 # Build the default keymap (uses the MCU chip ID as the USB serial number)
-python -I util/mcs51_build.py redragon/k580
+qmk compile -kb redragon/k580 -km default
 
 # Or build the VIA keymap (optionally specifying the serial number from your keyboard's label)
+qmk compile -kb redragon/k580 -km via -e SERIAL_NUMBER=RDK580RGB00000000000
+```
+
+If you're building with Docker, use `util/mcs51_build.py` instead (the first run builds the container image, which takes a few minutes):
+
+```sh
+python -I util/mcs51_build.py redragon/k580
 python -I util/mcs51_build.py redragon/k580 via --serial RDK580RGB00000000000
 ```
 
-The compiled firmware is written to the repository root as `redragon_<kb>_<keymap>.bin` for CH555 keyboards or `redragon_<kb>_<keymap>.hex` for SH68F90A keyboards.
+Custom serial numbers can be up to 126 characters and use letters, digits, or `. _ : -`. Both commands write the firmware to the repository root as `redragon_<kb>_<keymap>.bin` for CH555 keyboards, or `redragon_<kb>_<keymap>.hex` for SH68F90A keyboards.
 
 ### 3. Flash QMK
 
@@ -250,33 +291,6 @@ Keyboards with side RGB strips (the [K580](keyboards/redragon/k580/) and [K668](
 ## Development
 
 See the [MCS-51 Platform Development Guide](docs/platformdev_mcs51.md) for details on the SDCC compiler wrapper (`platforms/mcs51/sdcc_cc.py`), build options, SDCC language constraints and workarounds, memory layout, and porting to additional 8051 MCUs.
-
-### Building with a Local Toolchain
-
-Instead of using Docker (`util/mcs51_build.py`), you can install the required toolchain on Linux: **SDCC 4.6.5-r17322-96-g45cbaa261** from [mdmower/sdcc releases](https://github.com/mdmower/sdcc/releases) (the build requires a release from this fork), `clang`, `llvm-nm`, `binutils`, and the QMK CLI.
-
-```sh
-# Install system packages (Debian/Ubuntu)
-sudo apt install binutils bzip2 clang curl llvm make python3 python3-venv python-is-python3 wget
-
-# Install QMK CLI to ~/.local/bin
-curl -fsSL https://install.qmk.fm | sh
-
-# Install SDCC 4.6.5-r17322-96-g45cbaa261 to ~/.local/sdcc-4.6.5-r17322-96-g45cbaa261
-wget -O /tmp/sdcc-4.6.5-r17322-96-g45cbaa261.tar.bz2 https://github.com/mdmower/sdcc/releases/download/4.6.5-r17322-96-g45cbaa261/sdcc-4.6.5-r17322-96-g45cbaa261-linux-amd64.tar.bz2
-tar -xjf /tmp/sdcc-4.6.5-r17322-96-g45cbaa261.tar.bz2 -C ~/.local
-echo 'export PATH="$HOME/.local/sdcc-4.6.5-r17322-96-g45cbaa261/bin:$HOME/.local/bin:$PATH"' >> ~/.bashrc
-```
-
-In a new shell from the repository root, build with `qmk compile`:
-
-```sh
-# Use the MCU chip ID for the USB serial number
-qmk compile -kb redragon/k580 -km default
-
-# Or specify a custom USB serial number (letters, digits, and . _ : -, up to 126 chars)
-qmk compile -kb redragon/k580 -km default -e SERIAL_NUMBER=RDK580RGB00000000000
-```
 
 ### Flash Layout and Bootloader Safety
 

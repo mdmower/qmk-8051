@@ -9,8 +9,8 @@ Tenkeyless (TKL) ANSI mechanical keyboard (Kumara RGB). Only revisions using the
 Before flashing for the first time, follow the [Getting Started guide](../../../readme.md#getting-started) to verify compatibility and back up your stock firmware:
 
 ```sh
-# Build the default keymap (or pass `via` to build the VIA keymap)
-python -I util/mcs51_build.py redragon/k552
+# Build the default keymap (or pass -km via for the VIA keymap)
+qmk compile -kb redragon/k552 -km default
 
 # First flash from stock firmware (replaces the Evision bootloader with the WCH bootloader)
 python -I util/evision_wch_switch.py redragon_k552_default.bin k552_stock.bin

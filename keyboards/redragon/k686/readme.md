@@ -9,8 +9,8 @@
 Before flashing for the first time, follow the [Prerequisites](../../../readme.md#prerequisites) and [Getting Started](../../../readme.md#getting-started) sections in the top-level README to install the Sinowealth ISP udev rule (on Linux) and back up your stock firmware. Set the mode switch to **OFF** whenever backing up or flashing, as both stock firmware and QMK disable USB in 2.4G and Bluetooth modes. Then, build and flash QMK:
 
 ```sh
-# Build the default keymap (or pass `via` to build the VIA keymap)
-python -I util/mcs51_build.py redragon/k686
+# Build the default keymap (or pass -km via for the VIA keymap)
+qmk compile -kb redragon/k686 -km default
 
 # Reboot into the ISP bootloader and flash QMK
 python -I util/sinowealth_flash.py flash redragon_k686_default.hex
