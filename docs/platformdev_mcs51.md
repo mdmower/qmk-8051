@@ -26,7 +26,7 @@ Select the processor and bootloader in the keyboard's `keyboard.json`. For examp
 | `wch-isp`        | `<target>.bin` | WCH factory ISP bootloader (`4348:55e0`) at `0xF400`. Application images span `0x0000–0xEFFF`, replacing the Evision bootloader. See [WCH ISP Bootloader](wch_isp_bootloader.md).                                 |
 | `custom`         | —              | Custom bootloader; the keyboard must implement `bootloader_jump()`.                                                                                                                                               |
 
-For `sinowealth-isp` and `wch-isp`, `qmk compile` validates the compiled image with `sinowealth_flash.py check` or `wch_isp.py check` in `util/` and aborts the build on failure. Running `qmk flash` uses the same tool to flash the keyboard: `wch_isp.py` waits up to 15 seconds for the keyboard to enter the bootloader, while `sinowealth_flash.py` automatically reboots a running keyboard into ISP mode before writing.
+For `sinowealth-isp` and `wch-isp`, `qmk compile` checks the image with `util/sinowealth_flash.py check` or `util/wch_isp.py check` and aborts the build if validation fails. `qmk flash` uses the same scripts to flash: `wch_isp.py` waits until you put the keyboard into the bootloader (or press Ctrl-C), while `sinowealth_flash.py` automatically reboots a running keyboard into ISP mode before writing.
 
 ## Build System
 

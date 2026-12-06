@@ -9,7 +9,7 @@ ifneq ($(strip $(PROGRAM_CMD)),)
 else ifeq ($(strip $(BOOTLOADER)), sinowealth-isp)
 	$(UNSYNC_OUTPUT_CMD) && $(SINOWEALTH_FLASH) flash $(BUILD_DIR)/$(TARGET).hex
 else ifeq ($(strip $(BOOTLOADER)), wch-isp)
-	$(UNSYNC_OUTPUT_CMD) && $(WCH_ISP_FLASH) flash $(BUILD_DIR)/$(TARGET).bin --poll
+	$(UNSYNC_OUTPUT_CMD) && $(WCH_ISP_FLASH) flash $(BUILD_DIR)/$(TARGET).bin --wait
 else
 	$(PRINT_OK); $(SILENT) || printf "$(MSG_FLASH_BOOTLOADER)"
 endif

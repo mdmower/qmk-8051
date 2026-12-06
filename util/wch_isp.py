@@ -15,13 +15,13 @@ case, a flash that stopped halfway can be repeated: plug the keyboard in again a
 
   python3 -I util/wch_isp.py status                          # the 4348:55e0 devices that are connected
   python3 -I util/wch_isp.py check IMAGE                     # the image checks alone, no device needed
-  python3 -I util/wch_isp.py flash IMAGE [--poll]            # erase, write, verify, then start the firmware
+  python3 -I util/wch_isp.py flash IMAGE [--poll | --wait]   # erase, write, verify, then start the firmware
   python3 -I util/wch_isp.py verify FILE                     # compare FILE with the flash; writes nothing
   python3 -I util/wch_isp.py config                          # the chip's UID and bootloader version
 
-IMAGE is a firmware image linked at 0x0000 and is at most 0xF000 bytes long, or a full 64 KB dump of the chip, of which
-0x0000-0xEFFF is written back. With --poll, the script waits up to 15 s for the bootloader, so you can start the command
-and then restart the keyboard to the WCH bootloader.
+IMAGE is either a firmware image linked at 0x0000 (at most 0xF000 bytes) or a full 64 KB chip dump, in which case only
+0x0000-0xEFFF is written. Pass --poll to wait up to 15 s for the bootloader, or --wait to wait indefinitely (Ctrl-C to
+cancel), so you can start the command before putting the keyboard into the bootloader. qmk flash passes --wait.
 
 A flash erases 0x0000-0xEFFF, writes and verifies the image from its second page on, then writes and verifies the
 first page, and resets the chip. The first page comes last so that the bootloader keeps starting at power-up until the
@@ -353,12 +353,15 @@ class Isp:
             pass
 
 
-def open_isp(poll):
+def open_isp(poll, wait=False):
     hit = the_isp()
-    if not hit and poll:
-        print("waiting up to %d s for the WCH bootloader (4348:55e0) ..." % POLL_TIMEOUT, flush=True)
-        deadline = time.monotonic() + POLL_TIMEOUT
-        while not hit and time.monotonic() < deadline:
+    if not hit and (poll or wait):
+        if wait:
+            print("waiting for the WCH bootloader (4348:55e0); Ctrl-C to cancel ...", flush=True)
+        else:
+            print("waiting up to %d s for the WCH bootloader (4348:55e0) ..." % POLL_TIMEOUT, flush=True)
+        deadline = None if wait else time.monotonic() + POLL_TIMEOUT
+        while not hit and (deadline is None or time.monotonic() < deadline):
             time.sleep(0.25)
             hit = the_isp()
     if not hit:
@@ -445,7 +448,7 @@ def do_flash(a):
           "          A4 erase 0x0000-0x%04X, A5/A6 0x%04X-0x%04X, A5/A6 0x0000-0x%04X, A2 reset, wait for %s"
           % (CODE_SIZE - 1, PAGE, len(data) - 1, PAGE - 1, names))
     print("          The bootloader does not say which keyboard it is in: make sure the image is for this board.")
-    isp = open_isp(a.poll)
+    isp = open_isp(a.poll, a.wait)
     erased = False
     state = {"page0": False}
     try:
@@ -568,7 +571,9 @@ def main():
     p.add_argument("--force", action="store_true", help="accept an image that fails the checks")
     p.set_defaults(fn=do_check)
     p = sub.add_parser("flash"); p.add_argument("image")
-    p.add_argument("--poll", action="store_true", help="wait up to %d s for the bootloader" % POLL_TIMEOUT)
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--poll", action="store_true", help="wait up to %d s for the bootloader" % POLL_TIMEOUT)
+    g.add_argument("--wait", action="store_true", help="wait indefinitely for the bootloader")
     p.add_argument("--force", action="store_true", help="flash an image that fails the checks")
     p.add_argument("--expect", type=usb_id, help="VID:PID to wait for after reset (default: IDs from the image's USB "
                                                  "device descriptors; otherwise any non-bootloader device on the same "
