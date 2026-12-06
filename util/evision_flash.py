@@ -354,7 +354,6 @@ def do_flash(a):
     if not got:
         raise SystemExit("%s did not appear at %s within 30 s; run 'status'" % (names, usb_port(dev)))
     print("%04x:%04x enumerated" % got)
-    do_status(a)
 
 def usb_id(s):
     """argparse type for --expect: VID:PID in hex."""
