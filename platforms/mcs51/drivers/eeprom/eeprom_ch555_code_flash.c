@@ -86,11 +86,11 @@ static uint8_t  save_page   = 0;       // next page of the save: erase 0..SLOT_P
 static uint8_t  save_errors = 0;
 
 /*
- * Flash operations on store page n (0..STORE_PAGES-1). Each returns 0 on success. Interrupts are off from
- * write enable to write disable; the CPU stops during the command.
- * Code-flash writes need bCODE_WE, which enables writes to all of code flash, the bootloader included. Only these
- * functions set it, for one erase or program of one store page; the page number is checked against the store
- * size, and the address in ROM_ADDR against the store bounds again after write enable, right before the command.
+ * Flash operations on store page n (0..STORE_PAGES-1). Each returns 0 on success. Interrupts are off from write
+ * enable to write disable; the CPU stops during the command. The hardware blocks flash writes at 0xF400 and above
+ * (the WCH bootloader); code-flash writes require bCODE_WE. Only these functions set it, for one erase or program
+ * of one store page; the page number is checked against the store size, and the address in ROM_ADDR against the
+ * store bounds again after write enable, right before the command.
  */
 
 static uint16_t page_addr(uint8_t n) {

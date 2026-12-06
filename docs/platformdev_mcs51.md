@@ -111,7 +111,7 @@ MCS51_ISR_HEADERS += my_handler.h
 
 Define handlers using `MCS51_ISR(name, vector_num)` from `mcs51_isr.h`, where `vector_num` is one of the MCU's `INT_NO_*` constants:
 
-- **Preventing overlay corruption (`#pragma nooverlay`):** SDCC puts the locals of non-reentrant leaf functions (functions that call no other functions) into a shared `OSEG` overlay segment. Interrupt handlers themselves are exempt, but any leaf function called from an interrupt can overwrite a main-loop leaf function's locals if both use `OSEG`. Wrap any function called by a handler in `#pragma save`, `#pragma nooverlay`, and `#pragma restore` unless it does not store locals in memory. (Existing handlers in this tree are also wrapped in these pragmas, which is harmless.)
+- **Preventing overlay corruption (`#pragma nooverlay`):** For non-reentrant leaf functions (functions that don't call other functions), SDCC places spill locations and `__data` locals in a shared overlay segment (`OSEG`). With `--model-large`, their other locals go in `XSEG`, which isn't overlaid. Interrupt handlers themselves are exempt, but if an interrupt calls a leaf function that uses `OSEG`, it can overwrite `OSEG` data used by a leaf function in the main loop. Wrap any function called by an interrupt handler in `#pragma save`, `#pragma nooverlay`, and `#pragma restore` unless it doesn't store locals in memory.
 - **SH68F90A `FLASHCON` preservation:** On the SH68F90A, `MOVC` instructions read the flash information block instead of code flash whenever `FLASHCON.FAC` is set. Any ISR that reads constants or descriptors from code space (such as the USB interrupt handler) must save `FLASHCON`, clear it to `0x00`, and restore it before returning.
 
 ### Modifying QMK Core Files
