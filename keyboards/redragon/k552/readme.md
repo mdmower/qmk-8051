@@ -26,7 +26,7 @@ If QMK is installed, you can enter the WCH bootloader (`4348:55e0`) in either of
 - **Keymap shortcut:** Press **Fn+Esc** (`QK_BOOT`) while QMK is running
 - **Plug-in Esc:** Hold **Esc** while plugging in the keyboard
 
-If you are still on stock firmware, your first flash with `util/evision_wch_switch.py` steps you through the Evision bootloader, ultimately reaching the WCH bootloader; see [WCH ISP Bootloader](../../../docs/wch_isp_bootloader.md).
+If you are still on stock firmware, or on a QMK image that enters the Evision bootloader (`0c45:7687`) on **Fn+Esc**, your first flash with `util/evision_wch_switch.py` takes you through the Evision bootloader to the WCH bootloader; see [WCH ISP Bootloader](../../../docs/wch_isp_bootloader.md).
 
 ## Keymaps and Lighting
 

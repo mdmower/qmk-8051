@@ -6,21 +6,25 @@ The Evision bootloader reserves 0x0000-0x27FF for itself and starts firmware at 
 0xF400 can write all of 0x0000-0xEFFF, giving QMK 10 KB more space. This script walks a keyboard with stock firmware
 through the four steps to switch bootloaders, stopping if any step fails:
 
-  1. evision_dump.py reads the whole flash into DUMP. Flashing this dump back to the keyboard is the only way to
-     restore the Evision bootloader. The script does not proceed without this backup.
+  1. evision_dump.py reads the full flash into DUMP. Flashing this dump back is the only way to restore the Evision
+     bootloader, so the script won't continue without it unless you pass --no-backup instead of DUMP.
   2. evision_flash.py enter starts the Evision bootloader.
   3. evision_flash.py flashes the stepping stone, evision_wch_stone.bin, in place of the stock firmware. The stone is
      a small program whose purpose is to call the WCH bootloader with P1.5 low.
   4. wch_isp.py flashes IMAGE through the WCH bootloader. IMAGE must be built with BOOTLOADER = wch-isp. On some
      keyboards, you may be asked to re-plug the USB cable; the script says when.
 
-  python3 -I util/evision_wch_switch.py IMAGE DUMP [--expect VID:PID]
+  python3 -I util/evision_wch_switch.py IMAGE (DUMP | --no-backup) [--expect VID:PID]
 
 If a step fails, run the same command again: the script checks whether the keyboard is in the stock firmware, in the
 Evision bootloader, or in the WCH bootloader, and continues from there so long as DUMP exists from an earlier run. The
 script never overwrites a DUMP that exists. While the keyboard still runs the stock firmware, the script reads the flash
 again and continues only if the two dumps are identical in 0x0000-0xEFFF, the range that a restore writes. It refuses a
 DUMP that is not 64 KB, has no boot marker at 0x27C0, or does not contain the Evision bootloader.
+
+You can also switch a keyboard already running a QMK image that enters the Evision bootloader on Fn+Esc: press Fn+Esc,
+then run the script with a 64 KB dump from evision_dump.py or an earlier run of this script. Passing --no-backup skips
+step 1 and all dump checks, but without a dump you cannot restore the Evision bootloader or stock firmware.
 
 Later flashes do not need this script. Fn+Esc, or Esc held while plugging in, starts the WCH bootloader, and
 wch_isp.py flash writes the next image. To return to the Evision bootloader and the stock firmware, flash DUMP with
@@ -165,29 +169,43 @@ def usb_id(s):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("image", help="QMK image built with BOOTLOADER = wch-isp")
-    ap.add_argument("dump", help="file for the 64 KB dump of the keyboard's flash")
+    ap.add_argument("dump", nargs="?", help="file for the 64 KB dump of the keyboard's flash")
+    ap.add_argument("--no-backup", action="store_true",
+                    help="switch without a 64 KB dump (you won't be able to restore the Evision bootloader or stock "
+                         "firmware)")
     ap.add_argument("--expect", type=usb_id, help="VID:PID that QMK enumerates as, passed on to wch_isp.py")
     a = ap.parse_args()
+    if a.no_backup and a.dump:
+        ap.error("pass DUMP or --no-backup, not both")
+    if not a.no_backup and not a.dump:
+        ap.error("pass DUMP (path for the 64 KB dump), or --no-backup to switch without one")
 
     if os.path.exists(a.image) and os.path.getsize(a.image) == FLASH_SIZE:
         raise SystemExit("%s is a 64 KB dump, not a QMK image" % a.image)
-    if not os.path.isdir(os.path.dirname(os.path.abspath(a.dump))):
+    if a.dump and not os.path.isdir(os.path.dirname(os.path.abspath(a.dump))):
         raise SystemExit("%s: the directory does not exist" % a.dump)
     if not run(tool("wch_isp.py", "check", a.image)):
         raise SystemExit("%s: wch_isp.py does not accept the image" % a.image)
 
     state = keyboard_state()
     if state is None:
-        raise SystemExit("\nno keyboard in the stock firmware (320f:5000), the Evision bootloader (0c45:7687), or "
-                         "the WCH bootloader (4348:55e0) found. The dump can only be read from the stock firmware. "
-                         "A keyboard on QMK needs the stock firmware flashed back first. If you have the dump from "
-                         "an earlier run of this script, Fn+Esc on QMK starts the Evision bootloader instead, and "
-                         "the script continues from there.")
+        raise SystemExit("\nno keyboard found in stock firmware (320f:5000), the Evision bootloader (0c45:7687), or "
+                         "the WCH bootloader (4348:55e0). If your keyboard is running a QMK image that enters the "
+                         "Evision bootloader on Fn+Esc, press Fn+Esc and run this command again with a 64 KB dump "
+                         "from evision_dump.py or an earlier run. If you don't have a dump, pass --no-backup instead "
+                         "of DUMP (you won't be able to restore the Evision bootloader or stock firmware). If it is "
+                         "already running QMK with the WCH bootloader, you don't need this script; use wch_isp.py "
+                         "flash instead.")
     print("\nkeyboard: %s (%04x:%04x)" % (NAMES[state], *state))
 
     steps = []                                           # (command, what to do after it succeeded)
     temp = None                                          # the file of the second read, while it exists
-    if state == STOCK_ID:
+    if a.no_backup:
+        print("dump    : none (--no-backup); you won't be able to restore the Evision bootloader or stock firmware "
+              "after switching")
+        if state == STOCK_ID:
+            steps.append((tool("evision_flash.py", "enter"), None))
+    elif state == STOCK_ID:
         if os.path.exists(a.dump):
             bad = dump_problems(read_dump(a.dump))
             if bad:
@@ -206,9 +224,10 @@ def main():
     else:
         bad = dump_problems(read_dump(a.dump)) if os.path.exists(a.dump) else ["the file does not exist"]
         if bad:
-            raise SystemExit("the keyboard has left the stock firmware, but %s is not its dump:\n  %s\nWithout the "
-                             "dump there is no way back to the Evision bootloader. If it is in another file, name "
-                             "that file." % (a.dump, "\n  ".join(bad)))
+            raise SystemExit("the keyboard is no longer in stock firmware, and %s is not a valid dump:\n  %s\nWithout "
+                             "a dump, you cannot restore the Evision bootloader. If the dump is in another file, pass "
+                             "that path instead; to continue without one, pass --no-backup instead of DUMP."
+                             % (a.dump, "\n  ".join(bad)))
         print("dump    : %s holds the Evision bootloader and the boot marker" % a.dump)
     if state != WCH_ID:
         steps.append((tool("evision_flash.py", "flash", STONE, "--expect", "4348:55e0"), None))
@@ -226,8 +245,12 @@ def main():
                              "continue from the keyboard's current state.")
         if after:
             after()
-    print("\nswitched: the keyboard runs QMK with the WCH bootloader. Keep %s: flashing it with wch_isp.py "
-          "returns the keyboard to the Evision bootloader and the stock firmware." % a.dump)
+    if a.no_backup:
+        print("\nswitched: the keyboard is now running QMK with the WCH bootloader. Since it was switched without a "
+              "dump, you cannot restore the Evision bootloader or stock firmware.")
+    else:
+        print("\nswitched: the keyboard runs QMK with the WCH bootloader. Keep %s: flashing it with wch_isp.py "
+              "returns the keyboard to the Evision bootloader and the stock firmware." % a.dump)
 
 
 if __name__ == "__main__":

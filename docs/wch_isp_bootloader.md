@@ -57,6 +57,8 @@ The script performs four steps automatically:
 
 If any step is interrupted, re-run the exact same command. As long as `k580_stock.bin` exists from the first run, the script detects whether the keyboard is currently in stock firmware, the Evision bootloader, or the WCH bootloader and resumes from that point.
 
+If your keyboard is already running a QMK image that enters the Evision bootloader (`0c45:7687`) on **Fn+Esc**, press **Fn+Esc** and run the same command with your previously dumped stock backup. If you don't have a backup of stock, replace `k580_stock.bin` with `--no-backup` to skip step 1, though you won't be able to restore the Evision bootloader or stock firmware afterwards.
+
 ## 3. Flash Subsequent Updates
 
 Once running a `wch-isp` build, pressing **Fn+Esc** (or holding **Esc** while plugging in the keyboard) enters the WCH bootloader (`4348:55e0`) directly. Flash updated builds with `qmk flash` or `util/wch_isp.py`:
