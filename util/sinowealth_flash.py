@@ -75,7 +75,8 @@ USBDEVFS_RELEASEINTERFACE = _ioc(2, ord('U'), 16, 4)
 CONTROL_TIMEOUT_MS = 5000
 
 STOCK_IDS = {(0x258a, 0x0049): "stock firmware", (0x258a, 0x010c): "stock firmware"}
-QMK_IDS = {(0x5244, 0x0668): "QMK K668", (0x5244, 0x0686): "QMK K686"}
+QMK_IDS = {(0x5244, 0x0668): "QMK K668", (0x5244, 0x0686): "QMK K686",
+           (0x5244, 0x0689): "QMK K689"}
 ISP_IDS = {(0x0603, 0x1020): "ISP bootloader"}
 APP_IDS = {**STOCK_IDS, **QMK_IDS}
 ALL_IDS = {**APP_IDS, **ISP_IDS}
