@@ -61,13 +61,15 @@ If your keyboard is already running a QMK image that enters the Evision bootload
 
 ## 3. Flash Subsequent Updates
 
-Once running a `wch-isp` build, pressing **Fn+Esc** (or holding **Esc** while plugging in the keyboard) enters the WCH bootloader (`4348:55e0`) directly. Flash updated builds with `qmk flash` or `util/wch_isp.py`:
+Once the keyboard is running a `wch-isp` build, press **Fn+Esc** (or hold **Esc** while plugging it in) to jump straight into the WCH bootloader (`4348:55e0`). Flash updates with `qmk flash` or `util/wch_isp.py`:
 
 ```sh
-python3 -I util/wch_isp.py flash redragon_k580_via.bin --poll
+qmk flash -kb redragon/k580 -km via
+# Or, without the QMK CLI:
+python3 -I util/wch_isp.py flash redragon_k580_via.bin --wait
 ```
 
-With `--poll`, you can start the command first and then press **Fn+Esc**. If a flash is interrupted after the erase step, the first page of flash remains erased (`00 00`), causing the chip to boot straight into the WCH bootloader on every plug-in until a flash succeeds.
+Both commands wait for the bootloader, so you can run the command first and then press **Fn+Esc** (**Ctrl-C** cancels). If a flash is interrupted after the erase step, the first page of flash stays erased (`00 00`), so the chip boots straight into the WCH bootloader on every plug-in until a flash succeeds.
 
 ## 4. Restore the Evision Bootloader and Stock Firmware
 

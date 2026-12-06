@@ -15,8 +15,8 @@ qmk compile -kb redragon/k580 -km default
 # First flash from stock firmware (replaces the Evision bootloader with the WCH bootloader)
 python -I util/evision_wch_switch.py redragon_k580_default.bin k580_stock.bin
 
-# Later flashes (in the WCH bootloader)
-python -I util/wch_isp.py flash redragon_k580_default.bin
+# Subsequent flashes (press Fn+Esc when the build finishes)
+qmk flash -kb redragon/k580 -km default
 ```
 
 ## Bootloader

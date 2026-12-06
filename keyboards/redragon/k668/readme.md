@@ -9,11 +9,8 @@ Full-size wired ANSI mechanical keyboard with four extra shortcut keys above the
 Before flashing for the first time, follow the [Prerequisites](../../../readme.md#prerequisites) and [Getting Started](../../../readme.md#getting-started) sections in the top-level README to install the Sinowealth ISP udev rule (on Linux) and back up your stock firmware:
 
 ```sh
-# Build the default keymap (or pass -km via for the VIA keymap)
-qmk compile -kb redragon/k668 -km default
-
-# Reboot into the ISP bootloader and flash QMK
-python -I util/sinowealth_flash.py flash redragon_k668_default.hex
+# Build and flash the default keymap (or pass -km via for the VIA keymap); reboots into the ISP bootloader automatically
+qmk flash -kb redragon/k668 -km default
 ```
 
 ## Bootloader

@@ -146,23 +146,39 @@ The script reads the keyboard's flash storage again and only continues if it mat
 
 If your keyboard is already running a QMK image that enters the Evision bootloader (`0c45:7687`) on **Fn+Esc**, press **Fn+Esc** and run the same command with your previously dumped stock backup. If you don't have a backup of stock, replace `k580_stock.bin` with `--no-backup`, though you won't be able to restore the Evision bootloader or stock firmware afterwards.
 
-If your keyboard is already running **QMK**, you can reach the WCH bootloader by pressing **Fn+Esc**, or holding **Esc** while plugging it in. Then, flash an image with:
+If your keyboard is already running **QMK**, build and flash with `qmk flash`. It takes the same options as `qmk compile` in Step 2:
+
+```sh
+qmk flash -kb redragon/k580 -km default
+```
+
+Once the build finishes, `qmk flash` waits for the WCH bootloader. Put the keyboard into bootloader mode by pressing **Fn+Esc**, or by holding **Esc** while plugging it in (**Ctrl-C** cancels). Before touching flash, the tool validates the image; it then erases and writes `0x0000–0xEFFF`, verifies the write, and waits for the keyboard to reconnect over USB with the image's USB ID.
+
+If a flash gets interrupted, the keyboard boots straight into the WCH bootloader on every plug-in until a flash succeeds, so just run the command again. On keyboards with a VS11K33A (currently only the K580), the tool may ask you to unplug and replug the keyboard so the WCH bootloader enters a state that allows write verification.
+
+If you are not using the QMK CLI (for example, flashing from PowerShell on Windows or after a Docker build), enter the WCH bootloader and run:
 
 ```sh
 python -I util/wch_isp.py flash redragon_k580_default.bin
 ```
 
-The script validates the image before erasing anything, erases and writes `0x0000–0xEFFF`, verifies the result, and waits for the keyboard to come back on USB with the image's USB ID. You can also pass `--poll` (or run `qmk flash` with a local toolchain) to have it wait up to 15 seconds for you to press **Fn+Esc**. If a flash is interrupted, the keyboard will boot straight into the WCH bootloader every time you plug it in until a flash succeeds, so you can try re-running the `flash` command. On keyboards with the VS11K33A (only the K580), the script may prompt you to unplug and replug the keyboard; this is necessary so that the WCH bootloader can be put into a state where writes can be verified.
+Add `--wait` if you want to start the command before entering the bootloader.
 
 #### SH68F90A keyboards
 
-The same command flashes QMK whether the keyboard is currently running stock firmware or QMK:
+Build and flash with `qmk flash` (using the same options as `qmk compile` in Step 2). This works whether the keyboard is on stock firmware or already running QMK:
+
+```sh
+qmk flash -kb redragon/k668 -km default
+```
+
+The flash tool reboots the keyboard into the ISP bootloader if needed, verifies the bootloader, erases and writes the application region (`0x0000–0xEFFF`), reads it back to verify, and restarts the keyboard. If a flash fails after the erase step, the keyboard stays in the ISP bootloader across replugs, so you can just run the command again.
+
+If you are not using the QMK CLI (for example, flashing from PowerShell on Windows or after a Docker build), run:
 
 ```sh
 python -I util/sinowealth_flash.py flash redragon_k668_default.hex
 ```
-
-The script reboots the keyboard into the ISP bootloader if needed, verifies the bootloader, erases and writes the application region (`0x0000–0xEFFF`), reads the flash back to verify the write, and restarts the keyboard. If a flash fails after the erase step, the keyboard remains in the ISP bootloader across replugs so you can re-run the command.
 
 ### Restoring Stock Firmware
 
