@@ -38,36 +38,6 @@
       "shortName": "KTog"
     },
     {
-      "name": "Side LED mode",
-      "title": "No function (the K686 does not have side lights)",
-      "shortName": "SMod"
-    },
-    {
-      "name": "Side LED hue",
-      "title": "No function (the K686 does not have side lights)",
-      "shortName": "SHue"
-    },
-    {
-      "name": "Side LED saturation",
-      "title": "No function (the K686 does not have side lights)",
-      "shortName": "SSat"
-    },
-    {
-      "name": "Side LED brightness",
-      "title": "No function (the K686 does not have side lights)",
-      "shortName": "SVal"
-    },
-    {
-      "name": "Side LED speed",
-      "title": "No function (the K686 does not have side lights)",
-      "shortName": "SSpd"
-    },
-    {
-      "name": "Side LEDs on/off",
-      "title": "No function (the K686 does not have side lights)",
-      "shortName": "STog"
-    },
-    {
       "name": "Key LED brightness down",
       "title": "Key LED brightness down (Shift: up)",
       "shortName": "KVDn"

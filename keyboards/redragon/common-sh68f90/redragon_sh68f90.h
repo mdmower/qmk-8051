@@ -27,12 +27,14 @@ enum redragon_keycodes {
     RD_KVAL,
     RD_KSPD,
     RD_KTOG,
+#if LED_FX_ZONES > 1
     RD_SMODE,
     RD_SHUE,
     RD_SSAT,
     RD_SVAL,
     RD_SSPD,
     RD_STOG,
+#endif
     RD_KVALD,
     RD_KSPDD,
     RD_KTOGC,

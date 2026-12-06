@@ -57,11 +57,6 @@ bool redragon_process_record(uint16_t keycode, keyrecord_t *record) {
                 keycode = RD_KSPD;
                 reverse = !reverse;
             }
-#if LED_FX_ZONES == 1
-            if (keycode >= RD_SMODE) {
-                return false;
-            }
-#endif
             led_fx_adjust(keycode - RD_KMODE, reverse);
             redragon_save_settings();
         }
