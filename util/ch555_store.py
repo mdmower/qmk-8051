@@ -9,7 +9,7 @@ the backup into the image. The resulting image can be flashed as usual:
 
   python3 -I util/ch555_store.py backup BACKUP              # Back up EEPROM from your keyboard to BACKUP
   python3 -I util/ch555_store.py merge IMAGE BACKUP OUT     # Merge BACKUP into IMAGE, producing new image OUT
-  python3 -I util/wch_isp.py flash OUT --expect VID:PID     # Flash the merged OUT image
+  python3 -I util/wch_isp.py flash OUT                      # Flash the merged OUT image
 
 The backup command reads the EEPROM twice and only writes BACKUP if both reads match. The file starts with a 16-byte
 header (magic "RDEE", format 1, a zero byte, then little-endian 16-bit VID, PID, EEPROM size, store address, and layout)

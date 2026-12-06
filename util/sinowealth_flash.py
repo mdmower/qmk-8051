@@ -148,6 +148,20 @@ def read_ihex(path):
             raise SystemExit("%s:%d: unknown record type %d" % (path, n, typ))
     return data
 
+def usb_ids_in(img):
+    """[(vid, pid)] of the USB device descriptors in img, in address order, each ID once."""
+    ids = {}
+    i = img.find(b"\x12\x01")
+    while i >= 0 and i + 18 <= len(img):
+        bcd_usb, max_packet0 = img[i + 2] | img[i + 3] << 8, img[i + 7]
+        if bcd_usb in (0x0100, 0x0110, 0x0200, 0x0201, 0x0210) and max_packet0 in (8, 16, 32, 64):
+            ids[struct.unpack_from("<HH", img, i + 8)] = None
+        i = img.find(b"\x12\x01", i + 1)
+    return list(ids)
+
+def id_list(ids, sep):
+    return sep.join("%04x:%04x" % i for i in ids)
+
 def load_image(path):
     """Return (firmware region of FW_SIZE bytes, padded with 0x00, info). Exit if the image fails a check."""
     if path.lower().endswith((".hex", ".ihx")):
@@ -195,7 +209,7 @@ def load_image(path):
                          "0xA5 and no code" % (path, bad[0], bad[0] + RESERVED_LEN - 1, img[bad[0]:bad[0] + RESERVED_LEN].hex(" ")))
     sha = hashlib.sha256(img).hexdigest()
     info = {"path": path, "full": full, "used": used, "entry": entry, "jump": jump, "sha256": sha,
-            "unchecked": bad if backup else []}
+            "unchecked": bad if backup else [], "usb_ids": usb_ids_in(img)}
     if full:
         info["bootloader"] = bytes(raw[FW_SIZE:])
     return img, info
@@ -205,6 +219,8 @@ def print_image(info):
     print("          %d B used of %d (last non-zero byte at 0x%04X), reset LJMP to 0x%04X, ISP jump at 0x%04X"
           % (info["used"], FW_SIZE, info["used"] - 1, info["entry"], info["jump"]))
     print("          sha256 %s (firmware region)" % info["sha256"])
+    if info["usb_ids"]:
+        print("          USB device descriptors: %s" % id_list(info["usb_ids"], ", "))
     if info["full"]:
         print("          full 64 KB backup: only 0x0000-0x%04X is written" % (FW_SIZE - 1))
     if info["unchecked"]:
@@ -453,7 +469,8 @@ class Board:
         return (self.vid, self.pid) in ISP_IDS
 
     def __str__(self):
-        return "%04x:%04x %s at USB %s" % (self.vid, self.pid, ALL_IDS[(self.vid, self.pid)], self.port)
+        return "%04x:%04x %s at USB %s" % (self.vid, self.pid, ALL_IDS.get((self.vid, self.pid), "firmware"),
+                                           self.port)
 
 def boards(ids=ALL_IDS):
     found = {}
@@ -580,7 +597,7 @@ def check_first_page(isp):
     print("  check    bootloader at 0x%04X starts %s" % (FW_SIZE, BOOT_PROLOGUE.hex(" ")), flush=True)
 
 def wait_app(port, ids):
-    names = " or ".join("%04x:%04x" % i for i in ids)
+    names = id_list(ids, " or ")
     print("waiting up to %d s for %s at USB %s ..." % (APP_TIMEOUT, names, port), flush=True)
     b = wait_board(port, ids, APP_TIMEOUT)
     if not b:
@@ -614,12 +631,11 @@ def do_flash(a):
     print_image(info)
     if a.settings:
         img, info = add_settings(img, info, a.settings)
-    ids = [a.expect] if a.expect else list(APP_IDS)
+    ids = [a.expect] if a.expect else info["usb_ids"] or list(APP_IDS)
     b = find_board()
     print("plan    : %s52 00 F0, read 1 page (check) -> 45 erase -> 57 00 00, write %d pages -> 52 00 00, read %d "
           "pages, compare\n          -> 55 enable, 5A reboot (only if identical) -> %s"
-          % ("" if b.isp else "05 75 (ISP mode) -> ", FW_PAGES, FW_PAGES,
-             " or ".join("%04x:%04x" % i for i in ids)))
+          % ("" if b.isp else "05 75 (ISP mode) -> ", FW_PAGES, FW_PAGES, id_list(ids, " or ")))
     was_isp = b.isp
     if not b.isp:
         b = enter_isp(b)
@@ -747,8 +763,8 @@ def main():
     p.set_defaults(fn=do_backup)
     p = sub.add_parser("flash"); p.add_argument("image")
     p.add_argument("--expect", type=usb_id,
-                   help="VID:PID the flashed firmware enumerates as (default: %s)"
-                        % " or ".join("%04x:%04x" % i for i in APP_IDS))
+                   help="VID:PID to wait for after flashing (default: IDs from the image's USB device descriptors; "
+                        "otherwise %s)" % id_list(APP_IDS, " or "))
     p.add_argument("--settings", metavar="BACKUP",
                    help="copy the newest copy of QMK's settings from BACKUP, a 64 KB backup made with the backup "
                         "command, into the image")

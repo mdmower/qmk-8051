@@ -98,7 +98,7 @@ Several Redragon keyboards share the same stock and bootloader USB IDs, and the 
 The first flash replaces the Evision bootloader with the WCH bootloader so QMK can use the 10 KB that the Evision bootloader takes up. Make sure you have installed the WCH udev rule or Windows driver first (see [Prerequisites](#prerequisites)). With the keyboard running **stock firmware**, pass your QMK image and the Step 1 backup to `evision_wch_switch.py`:
 
 ```sh
-python -I util/evision_wch_switch.py redragon_k580_default.bin k580_stock.bin --expect 5244:0580
+python -I util/evision_wch_switch.py redragon_k580_default.bin k580_stock.bin
 ```
 
 The script reads the keyboard's flash storage again and only continues if it matches the backup (`k580_stock.bin`). It then restarts the keyboard to the Evision bootloader, flashes a small stepping-stone image that boots into the WCH bootloader, and finally flashes QMK through the WCH bootloader. If anything fails along the way, run the same command again and it will pick up from where it left off. See [WCH ISP Bootloader](docs/wch_isp_bootloader.md) for details.
@@ -108,17 +108,17 @@ If your keyboard is already running a QMK image that enters the Evision bootload
 If your keyboard is already running **QMK**, you can reach the WCH bootloader by pressing **Fn+Esc**, or holding **Esc** while plugging it in. Then, flash an image with:
 
 ```sh
-python -I util/wch_isp.py flash redragon_k580_default.bin --expect 5244:0580
+python -I util/wch_isp.py flash redragon_k580_default.bin
 ```
 
-The script validates the image before erasing anything, erases and writes `0x0000–0xEFFF`, verifies the result, and waits for the `--expect` USB ID to enumerate. You can also pass `--poll` (or run `qmk flash` with a local toolchain) to have it wait up to 15 seconds for you to press **Fn+Esc**. If a flash is interrupted, the keyboard will boot straight into the WCH bootloader every time you plug it in until a flash succeeds, so you can try re-running the `flash` command. On keyboards with the VS11K33A (only the K580), the script may prompt you to unplug and replug the keyboard; this is necessary so that the WCH bootloader can be put into a state where writes can be verified.
+The script validates the image before erasing anything, erases and writes `0x0000–0xEFFF`, verifies the result, and waits for the keyboard to come back on USB with the image's USB ID. You can also pass `--poll` (or run `qmk flash` with a local toolchain) to have it wait up to 15 seconds for you to press **Fn+Esc**. If a flash is interrupted, the keyboard will boot straight into the WCH bootloader every time you plug it in until a flash succeeds, so you can try re-running the `flash` command. On keyboards with the VS11K33A (only the K580), the script may prompt you to unplug and replug the keyboard; this is necessary so that the WCH bootloader can be put into a state where writes can be verified.
 
 #### SH68F90A keyboards
 
 The same command flashes QMK whether the keyboard is currently running stock firmware or QMK:
 
 ```sh
-python -I util/sinowealth_flash.py flash redragon_k668_default.hex --expect 5244:0668
+python -I util/sinowealth_flash.py flash redragon_k668_default.hex
 ```
 
 The script reboots the keyboard into the ISP bootloader if needed, verifies the bootloader, erases and writes the application region (`0x0000–0xEFFF`), reads the flash back to verify the write, and restarts the keyboard. If a flash fails after the erase step, the keyboard remains in the ISP bootloader across replugs so you can re-run the command.
@@ -130,7 +130,7 @@ The script reboots the keyboard into the ISP bootloader if needed, verifies the 
 Enter the WCH bootloader (**Fn+Esc** in QMK) and flash the full 64 KB dump you saved in Step 1:
 
 ```sh
-python -I util/wch_isp.py flash k580_stock.bin --expect 320f:5000
+python -I util/wch_isp.py flash k580_stock.bin
 ```
 
 The script writes `0x0000–0xEFFF` from the dump, restoring the Evision bootloader, its boot marker, and the stock firmware.

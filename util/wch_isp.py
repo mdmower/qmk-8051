@@ -25,8 +25,9 @@ and then restart the keyboard to the WCH bootloader.
 
 A flash erases 0x0000-0xEFFF, writes and verifies the image from its second page on, then writes and verifies the
 first page, and resets the chip. The first page comes last so that the bootloader keeps starting at power-up until the
-whole image is in place. After the reset the script waits for the firmware to enumerate at the same USB port and
-prints its ID. --expect VID:PID makes it wait for that ID in particular.
+whole image is in place. After the reset, the script waits on the same USB port for the device to appear and prints its
+ID. By default, it accepts any VID:PID found in the image's USB device descriptors (within 0x0000-0xEFFF), or any device
+other than the bootloader if none are found there. Pass --expect VID:PID to wait for a specific ID instead.
 
 On some chips, the bootloader cannot read flash after a call from the firmware. The reply to IDENTIFY signals this
 limitation. In these cases, the script erases the flash, asks you to unplug the keyboard and plug it in again, and
@@ -141,14 +142,20 @@ def load(path, force=False):
     return data
 
 
-def usb_id_in(img):
-    """(vid, pid) of the first USB device descriptor in img, or None."""
+def usb_ids_in(img):
+    """[(vid, pid)] of the USB device descriptors in img, in address order, each ID once."""
+    ids = {}
     i = img.find(b"\x12\x01")
     while i >= 0 and i + 18 <= len(img):
-        if img[i + 3] in (1, 2) and img[i + 7] in (8, 16, 32, 64):     # bcdUSB 1.x or 2.x, bMaxPacketSize0
-            return struct.unpack_from("<HH", img, i + 8)
+        bcd_usb, max_packet0 = img[i + 2] | img[i + 3] << 8, img[i + 7]
+        if bcd_usb in (0x0100, 0x0110, 0x0200, 0x0201, 0x0210) and max_packet0 in (8, 16, 32, 64):
+            ids[struct.unpack_from("<HH", img, i + 8)] = None
         i = img.find(b"\x12\x01", i + 1)
-    return None
+    return list(ids)
+
+
+def id_list(ids, sep):
+    return sep.join("%04x:%04x" % i for i in ids)
 
 
 # --- devices --------------------------------------------------------------------------------------------------
@@ -429,12 +436,10 @@ def replug(port):
 
 def do_flash(a):
     data = load(a.image, a.force)
-    expect = {a.expect} if a.expect else None
-    names = "%04x:%04x" % a.expect if a.expect else "the firmware"
-    if not a.expect:
-        vidpid = usb_id_in(data)
-        if vidpid:
-            print("          USB device descriptor %04x:%04x found in the file" % vidpid)
+    expect = [a.expect] if a.expect else usb_ids_in(data)
+    names = id_list(expect, " or ") or "the firmware"
+    if expect and not a.expect:
+        print("          USB device descriptors in 0x0000-0x%04X: %s" % (len(data) - 1, id_list(expect, ", ")))
     print("plan    : A7 READ_CONFIG, A1 IDENTIFY, A3 ISP_KEY; if the bootloader reads no flash in this session:\n"
           "          A4 erase, replug, A7, A1, A3\n"
           "          A4 erase 0x0000-0x%04X, A5/A6 0x%04X-0x%04X, A5/A6 0x0000-0x%04X, A2 reset, wait for %s"
@@ -488,7 +493,7 @@ def do_flash(a):
         isp.close()
     print("reset sent; waiting up to %d s for %s at USB %s ..." % (APP_TIMEOUT, names, isp.port), flush=True)
     time.sleep(0.5)                                      # the bootloader leaves the bus first
-    h = wait_at_port(isp.port, expect, APP_TIMEOUT)
+    h = wait_at_port(isp.port, expect or None, APP_TIMEOUT)
     if not h:
         raise SystemExit("%s did not appear at USB %s within %d s. The image was written and verified; run 'status' "
                          "or %s to check how the keyboard enumerated."
@@ -507,9 +512,9 @@ def do_status(a):
 
 def do_check(a):
     data = load(a.image, a.force)
-    vidpid = usb_id_in(data)
-    if vidpid:
-        print("          USB device descriptor %04x:%04x found in the file" % vidpid)
+    ids = usb_ids_in(data)
+    if ids:
+        print("          USB device descriptors in 0x0000-0x%04X: %s" % (len(data) - 1, id_list(ids, ", ")))
     print("ok")
 
 
@@ -565,8 +570,9 @@ def main():
     p = sub.add_parser("flash"); p.add_argument("image")
     p.add_argument("--poll", action="store_true", help="wait up to %d s for the bootloader" % POLL_TIMEOUT)
     p.add_argument("--force", action="store_true", help="flash an image that fails the checks")
-    p.add_argument("--expect", type=usb_id, help="VID:PID to wait for after the reset (default: any device at "
-                                                 "the same USB port)")
+    p.add_argument("--expect", type=usb_id, help="VID:PID to wait for after reset (default: IDs from the image's USB "
+                                                 "device descriptors; otherwise any non-bootloader device on the same "
+                                                 "USB port)")
     p.set_defaults(fn=do_flash)
     p = sub.add_parser("verify"); p.add_argument("file")
     p.add_argument("--poll", action="store_true", help="wait up to %d s for the bootloader" % POLL_TIMEOUT)

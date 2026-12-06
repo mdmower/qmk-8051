@@ -13,10 +13,10 @@ Before flashing for the first time, follow the [Getting Started guide](../../../
 python -I util/mcs51_build.py redragon/k580
 
 # First flash from stock firmware (replaces the Evision bootloader with the WCH bootloader)
-python -I util/evision_wch_switch.py redragon_k580_default.bin k580_stock.bin --expect 5244:0580
+python -I util/evision_wch_switch.py redragon_k580_default.bin k580_stock.bin
 
 # Later flashes (in the WCH bootloader)
-python -I util/wch_isp.py flash redragon_k580_default.bin --expect 5244:0580
+python -I util/wch_isp.py flash redragon_k580_default.bin
 ```
 
 ## Bootloader
@@ -55,7 +55,7 @@ On-board macros live in the code-flash EEPROM store, which is erased every time 
 python -I util/ch555_store.py backup k580_macros.bin
 python -I util/ch555_store.py merge redragon_k580_macro.bin k580_macros.bin k580_macro_restore.bin
 # Enter the bootloader (Fn+Esc), then flash the merged image:
-python -I util/wch_isp.py flash k580_macro_restore.bin --expect 5244:0580
+python -I util/wch_isp.py flash k580_macro_restore.bin
 ```
 
 ## Side Lighting Shortcuts

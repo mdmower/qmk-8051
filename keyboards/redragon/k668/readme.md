@@ -13,7 +13,7 @@ Before flashing for the first time, follow the [Prerequisites](../../../readme.m
 python -I util/mcs51_build.py redragon/k668
 
 # Reboot into the ISP bootloader and flash QMK
-python -I util/sinowealth_flash.py flash redragon_k668_default.hex --expect 5244:0668
+python -I util/sinowealth_flash.py flash redragon_k668_default.hex
 ```
 
 ## Bootloader

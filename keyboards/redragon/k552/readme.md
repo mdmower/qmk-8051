@@ -13,10 +13,10 @@ Before flashing for the first time, follow the [Getting Started guide](../../../
 python -I util/mcs51_build.py redragon/k552
 
 # First flash from stock firmware (replaces the Evision bootloader with the WCH bootloader)
-python -I util/evision_wch_switch.py redragon_k552_default.bin k552_stock.bin --expect 5244:0552
+python -I util/evision_wch_switch.py redragon_k552_default.bin k552_stock.bin
 
 # Later flashes (in the WCH bootloader)
-python -I util/wch_isp.py flash redragon_k552_default.bin --expect 5244:0552
+python -I util/wch_isp.py flash redragon_k552_default.bin
 ```
 
 ## Bootloader

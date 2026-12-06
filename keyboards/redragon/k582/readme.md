@@ -13,10 +13,10 @@ Before flashing for the first time, follow the [Getting Started guide](../../../
 python -I util/mcs51_build.py redragon/k582
 
 # First flash from stock firmware (replaces the Evision bootloader with the WCH bootloader)
-python -I util/evision_wch_switch.py redragon_k582_default.bin k582_stock.bin --expect 5244:0582
+python -I util/evision_wch_switch.py redragon_k582_default.bin k582_stock.bin
 
 # Later flashes (in the WCH bootloader)
-python -I util/wch_isp.py flash redragon_k582_default.bin --expect 5244:0582
+python -I util/wch_isp.py flash redragon_k582_default.bin
 ```
 
 ## Bootloader
