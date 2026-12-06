@@ -8,8 +8,7 @@
 # sdcc-<SDCC_VER>-linux-amd64.tar.bz2 (the build fails if the checksum does not match).
 # git is not installed: util/mcs51_build.py passes SKIP_GIT=yes, so version.h has QMK_VERSION "NA" (the default
 # images do not contain it; VIA images contain its QMK_BUILDDATE).
-# util/mcs51_build.py builds this image with the tree's requirements.txt as the only other file in the context,
-# and tags it qmk-8051-mcs51:sdcc-<SDCC_VER>-clang.
+# Keep SDCC_VER and SDCC_SHA256 in sync with util/mcs51_sdcc_install.py.
 ARG SDCC_VER=4.6.5-r17322-96-g45cbaa261
 ARG SDCC_SHA256=21ea69c017a3faa196e7b20a46575c2cd9e9825a39c122dbb861fde4f21a91dc
 
