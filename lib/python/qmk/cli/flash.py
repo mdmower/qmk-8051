@@ -113,4 +113,8 @@ def flash(cli):
         return False
 
     target.configure(parallel=cli.config.flash.parallel, clean=cli.args.clean)
-    return target.compile(cli.args.bootloader, dry_run=cli.args.dry_run, **envs)
+    try:
+        return target.compile(cli.args.bootloader, dry_run=cli.args.dry_run, **envs)
+    except KeyboardInterrupt:
+        cli.log.info('Ctrl-C was pressed, exiting...')
+        return False
