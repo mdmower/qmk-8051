@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Build an MCS-51 keyboard of this tree (e.g. redragon/k580) in Docker (util/mcs51_build.Dockerfile: SDCC, clang and
-the QMK CLI; SDCC version = its ARG SDCC_VER). Linux and Windows (Docker Desktop). Python standard library only.
+the QMK CLI). Linux and Windows (Docker Desktop). Python standard library only.
 
   python3 -I util/mcs51_build.py KEYBOARD [KEYMAP] [--serial SERIAL]     (KEYMAP default: default)
 
@@ -10,10 +10,11 @@ the QMK CLI; SDCC version = its ARG SDCC_VER). Linux and Windows (Docker Desktop
 Output: qmk compile writes the image to the top directory of the tree as <keyboard>_<keymap>.bin or .hex, in the
 format of the keyboard's bootloader (e.g. redragon_k580_default.bin), after the bootloader's flash tool has checked it.
 """
-import sys, os, re, io, shutil, tarfile, argparse, subprocess
+import sys, os, re, io, shutil, hashlib, tarfile, argparse, subprocess
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCKERFILE = os.path.join(TREE, "util", "mcs51_build.Dockerfile")
+REQUIREMENTS = os.path.join(TREE, "requirements.txt")
 
 def run(cmd, **kw):
     r = subprocess.run(cmd, **kw)
@@ -33,9 +34,12 @@ def main():
         ap.error("KEYMAP: letters, digits, _ and - only")
     if a.serial is not None and not re.fullmatch(r"[A-Za-z0-9._:-]{1,126}", a.serial):
         ap.error("--serial: letters, digits and . _ : - only, at most 126 characters")
-    with open(DOCKERFILE) as f:
-        sdcc_ver = re.search(r"^ARG SDCC_VER=(\S+)", f.read(), re.M).group(1)
-    image = "qmk-8051-mcs51:sdcc-%s-clang" % sdcc_ver
+    # Derive the tag from the build context so changes to the Dockerfile or requirements.txt build a new image.
+    h = hashlib.sha256()
+    for path in (DOCKERFILE, REQUIREMENTS):
+        with open(path, "rb") as f:
+            h.update(f.read())
+    image = "qmk-8051-mcs51:" + h.hexdigest()[:12]
 
     if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
                       stderr=subprocess.DEVNULL).returncode:
@@ -44,7 +48,7 @@ def main():
         ctx = io.BytesIO()
         with tarfile.open(fileobj=ctx, mode="w", format=tarfile.USTAR_FORMAT) as t:
             t.add(DOCKERFILE, "mcs51_build.Dockerfile")
-            t.add(os.path.join(TREE, "requirements.txt"), "requirements.txt")
+            t.add(REQUIREMENTS, "requirements.txt")
         run(["docker", "build", "-t", image, "-f", "mcs51_build.Dockerfile", "-"], input=ctx.getvalue())
     shutil.rmtree(os.path.join(TREE, ".build"), ignore_errors=True)
     # Linux: the build runs as the calling user. Docker Desktop on Windows maps file ownership itself.
