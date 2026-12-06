@@ -102,7 +102,7 @@ APP_TIMEOUT = 30                         # seconds to wait for the firmware afte
 ERASE_SETTLE = 2.0                       # seconds after the erase before the next command
 
 KNOWN_BOOTLOADERS = {   # MD5 of the 4 KB bootloader -> label
-    "3e0ebd0c440af5236d7ff8872343f85d": "SH68F90 ISP bootloader 3e0ebd0c (on the K668 and the K686)",
+    "3e0ebd0c440af5236d7ff8872343f85d": "SH68F90 ISP bootloader 3e0ebd0c (on the K668, K686, and K689)",
     "2d169670eae0d36eae8188562c1f66e8": "SH68F90 ISP bootloader 2d169670",
     "cfc8661da8c9d7e351b36c0a763426aa": "SH68F90 ISP bootloader cfc8661d",
 }

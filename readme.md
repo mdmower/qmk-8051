@@ -15,6 +15,7 @@ _Use this software at your own risk. Flashing custom firmware can render your ha
 | [Redragon K589RGB](keyboards/redragon/k589/)   | `redragon/k589` | Evision VS11K28A    | `320f:5000`  | `5244:0589` | Untested                       |
 | [Redragon K668](keyboards/redragon/k668/)      | `redragon/k668` | Sinowealth SH68F90A | `258a:0049`  | `5244:0668` | Tested on Linux and Windows 11 |
 | [Redragon K686](keyboards/redragon/k686/)      | `redragon/k686` | Sinowealth SH68F90A | `258a:010c`  | `5244:0686` | Tested on Linux and Windows 11 |
+| [Redragon K689](keyboards/redragon/k689/)      | `redragon/k689` | Sinowealth SH68F90A | `258a:010c`  | `5244:0689` | Tested on Linux                |
 
 Many Redragon keyboards have multiple hardware revisions (such as wireless variants or boards using Sonix ARM MCUs). **Only keyboards whose stock USB VID:PID matches the table above are supported.** See each keyboard's directory for board-specific keymaps, shortcuts, and hardware notes.
 
@@ -61,7 +62,7 @@ python -I util/evision_dump.py --out k580_stock.bin
 
 Keep `k580_stock.bin` somewhere safe. The first flash overwrites your keyboard's Evision bootloader, so this dump is your only copy of it and your only way back to stock firmware. On some units, `0xF400–0xFBFF` (part of the WCH factory bootloader area) reads back as zeros; that is normal and will not prevent you from restoring stock firmware.
 
-#### SH68F90A keyboards (`k668`, `k686`)
+#### SH68F90A keyboards (`k668`, `k686`, `k689`)
 
 On wireless models, set the switch to wired mode (labeled OFF on some models) before backing up, flashing, or restoring firmware; both stock firmware and QMK disable USB in wireless modes.
 
