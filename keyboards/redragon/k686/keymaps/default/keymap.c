@@ -23,7 +23,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      * Lighting (Shift reverses): Ins mode, PgUp hue, PgDn saturation, Up and Down brightness, Right and Left speed,
      * Backspace on/off. */
     [1] = LAYOUT_1800_ansi(
-        QK_BOOT, KC_BRID, KC_BRIU, LALT(KC_TAB), LGUI(KC_H), LGUI(KC_D), KC_WSCH, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, K686_BATT, RD_KMODE, RD_KHUE, RD_KSAT, K686_KNMD,
+        QK_BOOT, KC_BRID, KC_BRIU, K686_ATAB, LGUI(KC_H), LGUI(KC_D), KC_WSCH, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, K686_BATT, RD_KMODE, RD_KHUE, RD_KSAT, K686_KNMD,
         _______, K686_BT1, K686_BT2, K686_BT3, K686_24G, _______, _______, _______, _______, _______, _______, _______, _______, RD_KTOGC, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_HOME, KC_END,  KC_SCRL, _______, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_PSCR, KC_PAUS, _______, _______, _______, _______,

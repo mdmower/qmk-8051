@@ -153,6 +153,14 @@ static void select_channel(uint8_t ch, bool pair) {
     radio_connect(ch, pair);
 }
 
+/* K686_ATAB: the first press holds Alt. If pressed on a layer above the base layer, Alt is released when that layer
+ * turns off; otherwise, it is released ALT_TAB_TIMEOUT ms after the last release. */
+#define ALT_TAB_TIMEOUT 840
+static bool          alt_tab_active;
+static bool          alt_tab_held;
+static layer_state_t alt_tab_layers;
+static uint16_t      alt_tab_time;
+
 /* QK_CLEAR_EEPROM or RD_KTOGC pressed with Ctrl held: the settings are cleared at the release (redragon_sh68f90.c) */
 static bool reset_armed;
 
@@ -231,6 +239,20 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     }
     case K686_BATT:
         battery_key = record->event.pressed;
+        return false;
+    case K686_ATAB:
+        if (record->event.pressed) {
+            if (!alt_tab_active) {
+                alt_tab_layers = layer_state;
+                register_code(KC_LALT);
+                alt_tab_active = true;
+            }
+            register_code(KC_TAB);
+        } else {
+            unregister_code(KC_TAB);
+            alt_tab_time = timer_read();
+        }
+        alt_tab_held = record->event.pressed;
         return false;
     }
     return true;
@@ -647,6 +669,10 @@ void housekeeping_task_kb(void) {
         battery_led_task();
         light_task();
         idle_task();
+    }
+    if (alt_tab_active && (alt_tab_layers ? (layer_state & alt_tab_layers) != alt_tab_layers : !alt_tab_held && timer_elapsed(alt_tab_time) >= ALT_TAB_TIMEOUT)) {
+        unregister_code(KC_LALT);
+        alt_tab_active = false;
     }
     redragon_task();
     radio_task();

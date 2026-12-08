@@ -101,6 +101,11 @@
       "name": "Battery level",
       "title": "At 2.4G and BT on battery: show the battery percent on the number row while held",
       "shortName": "Batt"
+    },
+    {
+      "name": "Alt+Tab",
+      "title": "Alt+Tab: Alt held until the layer turns off, or 840 ms after the last release on the base layer",
+      "shortName": "ATab"
     }
   ],
   "layouts": {
