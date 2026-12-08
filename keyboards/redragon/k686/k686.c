@@ -650,6 +650,4 @@ void housekeeping_task_kb(void) {
     }
     redragon_task();
     radio_task();
-
-    housekeeping_task_user();
 }

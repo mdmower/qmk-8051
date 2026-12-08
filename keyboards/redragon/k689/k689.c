@@ -105,6 +105,4 @@ void housekeeping_task_kb(void) {
         led_fx_set_color(WIN_LOCK_LED_SLOT, 0, 0, win_lock_lit ? INDICATOR_VAL : 0);
     }
     redragon_task();
-
-    housekeeping_task_user();
 }

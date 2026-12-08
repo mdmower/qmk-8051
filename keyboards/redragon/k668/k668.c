@@ -52,8 +52,6 @@ static bool suspended = false;
 void housekeeping_task_kb(void) {
     gpio_write_pin(LED_WIN_LOCK_PIN, !keymap_config.no_gui || suspended);
     redragon_task();
-
-    housekeeping_task_user();
 }
 
 void suspend_power_down_kb(void) {
