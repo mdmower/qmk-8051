@@ -174,7 +174,7 @@ static __xdata uint8_t          screen_count;
 static __xdata uint16_t         usb_time;
 static __xdata uint8_t          usb_samples;
 static __xdata uint8_t          usb_notify; /* 1 until the other chip answers C3 */
-static __xdata uint8_t          paused;     /* 1 from link_suspend() until link_resume() */
+static __xdata uint8_t          paused;     /* 1 from link_suspend_begin() until link_resume() */
 static __xdata uint8_t          b6_pending; /* 1 from link_suspend() until B6 is sent */
 static __xdata uint8_t          retries;    /* Failed attempts for the current BB frame */
 static __xdata uint8_t          b4_pending;
@@ -184,7 +184,7 @@ static __xdata uint8_t          b9_pending;
 static __xdata uint8_t          bb_pending;
 /* 1 after a mode change until B4 is sent (draining pending A2 frames first) */
 static __xdata uint8_t  release_pending;
-static __xdata uint8_t  prev_mode; /* Previous link_mode before the last link_connect() */
+static __xdata uint8_t  prev_mode; /* link_mode before the last link_connect() or link_pair() */
 static __xdata uint16_t b5_time;
 static __xdata uint8_t  b9_timer; /* 1 when B9 is scheduled for b9_time + LINK_B9_DELAY_MS */
 static __xdata uint16_t b9_time;
@@ -485,9 +485,11 @@ host_driver_t link_driver = {
 #endif
 };
 
-/* Drive P4.1 low and start a 5A frame. A2 and B9 transmit immediately in 2.4G mode; everything else waits LINK_WAKE_MS.
- * Stock firmware skips the wait for A2 only when both the current and previous mode bytes are below 0x31 (0xB718), so
- * key releases right after switching from BT to 2.4G still wait; for B9, it never waits (0x8564). */
+/* Drive P4.1 low and start a 5A frame. In wired or 2.4G mode, A2 and B9 send immediately unless the previous mode was
+ * BT; everything else waits LINK_WAKE_MS. The stock firmware skips the wait for A2 only when both the current and
+ * previous mode bytes are below 0x31 (0xB718), and never waits for B9 (0x8564). If the mode changes from BT directly to
+ * 2.4G (skipping wired), each A2 and B9 frame waits LINK_WAKE_MS before sending; this continues until the next
+ * link_connect() or link_pair(). */
 static void request_start(uint8_t cmd) {
     request       = cmd;
     reply_len     = cmd == CMD_F1 || cmd == CMD_A0 ? LINK_REPLY_LEN : cmd == CMD_A2 ? A2_REPLY : LINK_REPLY_SHORT;
@@ -694,9 +696,9 @@ void link_task(void) {
             if (lcd_sent && timer_elapsed(lcd_time) < LCD_SPACING_MS) {
                 break;
             }
-            /* Between link_suspend() and link_resume(), only B6 is sent. Every 5A frame pulls P4.1 low; the stock
-             * firmware pulses P4.1 low on wake from USB suspend, presumably to wake the other chip, so other frames are
-             * suppressed while suspended. */
+            /* Suppress all frames except B6 between link_suspend_begin() and link_resume(). Every 5A frame pulls P4.1
+             * low, and the stock firmware pulses P4.1 low on wake from USB suspend, presumably to wake the other
+             * chip. */
             if (paused) {
                 if (b6_pending) {
                     b6_pending = 0;

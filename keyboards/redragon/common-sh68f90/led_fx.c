@@ -112,7 +112,7 @@ static __xdata uint16_t fx_time;                    // timer_read() at the start
 static __bit            fx_valid;                   // the last pass used the current settings
 static __bit            fx_animated;                // a zone changes with time
 
-/* a * b / 255, rounded down; b = 255 gives a */
+/* Approximates a * b / 255 (exact at b = 0 and 255; up to 1 too high in between). */
 #define SCALE8(a, b) ((uint8_t)(((uint16_t)(uint8_t)(a) * (uint8_t)(b) + (uint8_t)(a)) >> 8))
 
 /* hsv_to_rgb input and output */

@@ -349,7 +349,7 @@ bool led_update_kb(led_t led_state) {
 static __code const uint8_t key_red[NUMBER_KEYS]   = {255, 255, 255, 255, 255, 255, 207, 151, 103, 47, 0};
 static __code const uint8_t key_green[NUMBER_KEYS] = {0, 48, 104, 152, 208, 255, 255, 255, 255, 255, 255};
 static __code const uint8_t percent_val[11]        = {0, 3, 8, 16, 29, 47, 72, 104, 145, 195, 255};
-/* a * b / 255, rounded down; b = 255 gives a */
+/* Approximates a * b / 255 (exact at b = 0 and 255; up to 1 too high in between). */
 #define SCALE8(a, b) ((uint8_t)(((uint16_t)(a) * (b) + (a)) >> 8))
 /* The battery LED's colors by battery_led: off, then the key colors at INDICATOR_VAL */
 static __code const uint8_t battery_red[NUMBER_KEYS + 1]   = {0, 208, 208, 208, 208, 208, 208, 168, 123, 84, 38, 0};

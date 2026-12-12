@@ -52,7 +52,7 @@ extern __xdata unsigned char k761_battery_critical;
  * endpoint. The keymap has no keycode above 0x6F. */
 #define NKRO_REPORT_BITS 14
 
-/* Disable tap (LT, MT, TT, *_T mod-tap aliases) and one-shot (OSM, OSL) keys to save flash. Those keycodes do nothing;
- * MO() still works. */
+/* Disable tap and one-shot keys to save flash. LT() and MT() send only their basic keycode, TT() acts as TG(), OSM()
+ * acts as a normal modifier, and OSL() does nothing. MO() still works. */
 #define NO_ACTION_TAPPING
 #define NO_ACTION_ONESHOT
