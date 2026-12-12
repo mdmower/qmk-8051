@@ -7,10 +7,12 @@
 
 /* Saved in EEPROM alongside lighting settings:
  *   [0] roller mode (0 = volume, 1 = key LED brightness)
- *   [1] last time format set under QMK (0 = 24h, 1 = 12h; the other chip stores its own copy in flash) */
+ *   [1] last time format set under QMK (0 = 24h, 1 = 12h; the other chip stores its own copy in flash)
+ *   [2] BT channel (1-3) */
 __xdata uint8_t redragon_kb_settings[REDRAGON_KB_SETTINGS];
 #define roller_light redragon_kb_settings[0]
 #define time_format redragon_kb_settings[1]
+#define bt_channel redragon_kb_settings[2]
 
 /* Ensure the LED driver never drives pins used by the other chip, roller, USB power, or LED supply: P0.5-P0.7, P4.1,
  * P4.3, P4.7, P5.5, P5.6, and P7.5-P7.7. */
@@ -74,6 +76,9 @@ void early_hardware_init_pre(void) {
  * switches are read, report wired WIN mode to match the default layer. */
 void keyboard_post_init_kb(void) {
     redragon_init();
+    if (bt_channel < 1 || bt_channel > 3) {
+        bt_channel = 1;
+    }
     link_init();
     link_lcd_set(LCD_STATUS, LCD_STATUS_WIRED);
     link_lcd_screen(LCD_SCREEN_HOME, 0);
@@ -82,6 +87,70 @@ void keyboard_post_init_kb(void) {
 
 /* Consumer page usage for K761_VCMD */
 #define VOICE_COMMAND 0x0CF
+
+/* Debounced 2.4G/OFF/BT switch position from F1 reply byte 4 (link_switches_received()); MODE_NONE until two
+ * consecutive replies agree. */
+enum { MODE_NONE, MODE_WIRED, MODE_24G, MODE_BT };
+static __xdata uint8_t k761_mode;
+/* Saved protocol host driver, restored in wired mode. */
+static host_driver_t *k761_usb_driver;
+/* 1 while the USB device is stopped (in 2.4G/BT modes after the B4 reply, or after a USB suspend before the mode is
+ * known). */
+static __xdata uint8_t usb_stopped;
+
+/* Active channel key state: which key is held (1-3 for Fn+1-Fn+3 in BT mode, LINK_KEY_24G for Fn+4 in 2.4G mode, 0 if
+ * none), press timestamp, and whether pairing has started. Matching stock, releasing before PAIR_HOLD_MS connects and
+ * holding for PAIR_HOLD_MS starts pairing. */
+#define PAIR_HOLD_MS 3000
+#define LINK_KEY_24G 4
+static __xdata uint8_t  link_key;
+static __xdata uint16_t link_key_time;
+static __xdata uint8_t  link_key_paired;
+
+/* Release held keys through the outgoing mode's driver; in 2.4G/BT modes, link.c drains those releases before sending
+ * B4. Switching to wired restarts the USB device if stopped; switching to 2.4G/BT stops it on the B4 reply
+ * (link_radio_connecting()), matching stock. */
+static void set_mode(uint8_t mode) {
+    clear_keyboard();
+    link_key = 0;
+    if (mode == MODE_WIRED) {
+        host_set_driver(k761_usb_driver);
+        if (usb_stopped) {
+            usb_device_init();
+            usb_stopped = 0;
+        }
+        link_connect(LINK_MODE_WIRED);
+    } else {
+        host_set_driver(&link_driver);
+        link_connect(mode == MODE_BT ? LINK_MODE_BT(bt_channel) : LINK_MODE_24G);
+    }
+    k761_mode = mode;
+}
+
+void link_radio_connecting(void) {
+    if (!usb_stopped) {
+        usb_device_stop();
+        usb_stopped = 1;
+    }
+}
+
+/* Channel key mapping: 1-3 select BT1-BT3 (saved to EEPROM) and LINK_KEY_24G selects 2.4G. */
+static void select_channel(uint8_t key, uint8_t pair) {
+    uint8_t mode = LINK_MODE_24G;
+
+    if (key != LINK_KEY_24G) {
+        if (bt_channel != key) {
+            bt_channel = key;
+            redragon_save_settings();
+        }
+        mode = LINK_MODE_BT(key);
+    }
+    if (pair) {
+        link_pair(mode);
+    } else {
+        link_connect(mode);
+    }
+}
 
 /* K761_ATAB (matches stock firmware): the first press holds Alt. If triggered from a layer above the base layer, Alt is
  * released when that layer turns off; otherwise, it is released ALT_TAB_TIMEOUT ms after the last release. The stock
@@ -231,27 +300,50 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         case K761_VCMD:
             host_consumer_send(record->event.pressed ? VOICE_COMMAND : 0);
             return false;
+        case K761_BT1:
+        case K761_BT2:
+        case K761_BT3:
+        case K761_24G: {
+            uint8_t key = keycode - K761_BT1 + 1;
+
+            if (record->event.pressed) {
+                if (k761_mode == (key == LINK_KEY_24G ? MODE_24G : MODE_BT)) {
+                    link_key        = key;
+                    link_key_time   = timer_read();
+                    link_key_paired = 0;
+                }
+            } else if (link_key == key) {
+                if (!link_key_paired) {
+                    select_channel(key, 0);
+                }
+                link_key = 0;
+            }
+            return false;
+        }
     }
     return true;
 }
 
-/* Process slide switches from F1 reply byte 4 (called by link.c). As in stock firmware, a new position takes effect
- * after two consecutive identical replies. At OFF (bits 5:4 = 11), send B4 for wired mode; 2.4G and BT have no effect.
- * Default layer is 0 for WIN and 2 for MAC (layers 2-3 hold the stock MAC keymaps). Entering MAC mode clears and saves
- * Win Lock (matching GU_TOGG and K686), unlike stock firmware, which leaves it enabled and ignores it in MAC mode. */
+/* Process slide switches from F1 reply byte 4 (called by link.c). Matching stock, a new position takes effect after two
+ * consecutive identical replies. Bits 5:4 are 11 = OFF (wired), 10 = 2.4G, 01 = BT; stock decodes bit 4 == 0 as 2.4G
+ * (0x2E7B). Default layer is 0 for WIN and 2 for MAC (layers 2-3 hold the stock MAC keymaps). Entering MAC mode clears
+ * and saves Win Lock (matching GU_TOGG and K686), whereas stock leaves it enabled and ignores it in MAC mode. */
 #define SWITCH_REPLIES 2
 static __xdata uint8_t win_replies;
 static __xdata uint8_t mac_replies;
 static __xdata uint8_t mac_state = 0xFF;
-static __xdata uint8_t off_replies;
+static __xdata uint8_t mode_next;
+static __xdata uint8_t mode_replies;
 
 void link_switches_received(uint8_t switches) {
-    uint8_t mac = (switches & LINK_SW_MAC) ? 1 : 0;
+    uint8_t mac  = (switches & LINK_SW_MAC) ? 1 : 0;
+    uint8_t mode = (switches & LINK_SW_MODE) == LINK_SW_MODE ? MODE_WIRED : !(switches & LINK_SW_BT) ? MODE_24G : MODE_BT;
 
-    if ((switches & LINK_SW_MODE) != LINK_SW_MODE) {
-        off_replies = 0;
-    } else if (off_replies < SWITCH_REPLIES && ++off_replies == SWITCH_REPLIES) {
-        link_connect(LINK_MODE_WIRED);
+    if (mode != mode_next) {
+        mode_next    = mode;
+        mode_replies = 1;
+    } else if (mode_replies < SWITCH_REPLIES && ++mode_replies == SWITCH_REPLIES && mode != k761_mode) {
+        set_mode(mode);
     }
     if (mac) {
         win_replies = 0;
@@ -290,7 +382,80 @@ bool led_update_kb(led_t led_state) {
     return res;
 }
 
+/*
+ * M LED at matrix (16, 3), updated every TICK_MS (stock 0x06FB). Color bitmask: 1 = red, 2 = green, 4 = blue, each
+ * driven at INDICATOR_VAL.
+ * - On USB power (all modes): red while charging, green when full (F1 reply byte 3, bit 0).
+ * - In 2.4G/BT mode, the mode color (2.4G = R+G, BT1 = B, BT2 = G+B, BT3 = R+B) blinks with an 8-tick half-period while
+ *   pairing and a 25-tick half-period while connecting, overriding charge colors. Once connected, the mode color stays
+ *   solid on battery, while USB power shows the charge colors.
+ */
+#define M_LED_SLOT (16 * LED_FX_ROWS + 3)
+#define TICK_MS 20
+#define RED 1
+#define GREEN 2
+static __code const uint8_t mode_colors[4] = {3, 4, 6, 5};
+static __xdata uint16_t     tick_time;
+static __xdata uint8_t      m_led = 0xFF;
+static __xdata uint8_t      link_blink_ticks;
+static __xdata uint8_t      link_blink_on;
+
+static void m_led_task(void) {
+    uint8_t c    = 0;
+    uint8_t half = link_state == LINK_PAIRING ? 8 : link_state == LINK_CONNECTING ? 25 : 0;
+
+    if (link_usb_power == 1) {
+        c = link_charge == LINK_CHARGE_UNKNOWN ? (m_led == 0xFF ? 0 : m_led) : (link_charge & 1) ? GREEN : RED;
+    }
+    if (k761_mode == MODE_24G || k761_mode == MODE_BT) {
+        if (half) {
+            if (++link_blink_ticks >= half) {
+                link_blink_ticks = 0;
+                link_blink_on    = !link_blink_on;
+            }
+            c = link_blink_on ? mode_colors[k761_mode == MODE_BT ? bt_channel : 0] : 0;
+        } else if (link_state == LINK_CONNECTED && link_usb_power == 0) {
+            c = mode_colors[k761_mode == MODE_BT ? bt_channel : 0];
+        }
+    }
+    if (c != m_led) {
+        m_led = c;
+        led_fx_set_color(M_LED_SLOT, c & 1 ? INDICATOR_VAL : 0, c & 2 ? INDICATOR_VAL : 0, c & 4 ? INDICATOR_VAL : 0);
+    }
+}
+
+/* Build the LCD status byte (stock 0x006E): 01 for wired; for 2.4G/BT, 02 + link state (04 pairing, 08 connecting, 0C
+ * connected) + channel (10/20/30 for BT1-BT3). Add 80 in MAC mode. */
+static void status_task(void) {
+    uint8_t v = LCD_STATUS_WIRED;
+
+    if (k761_mode >= MODE_24G) {
+        v = LCD_STATUS_RADIO;
+        if (link_state == LINK_PAIRING) {
+            v += LCD_STATUS_PAIRING;
+        } else if (link_state == LINK_CONNECTING) {
+            v += LCD_STATUS_CONNECTING;
+        } else if (link_state == LINK_CONNECTED) {
+            v += LCD_STATUS_CONNECTED;
+        }
+        if (k761_mode == MODE_BT) {
+            v += bt_channel << 4;
+        }
+    }
+    if (mac_state == 1) {
+        v |= LCD_STATUS_MAC;
+    }
+    link_lcd_set(LCD_STATUS, v);
+}
+
 void housekeeping_task_kb(void) {
+    if (!k761_usb_driver) {
+        k761_usb_driver = host_get_driver();
+    }
+    if (link_key && !link_key_paired && timer_elapsed(link_key_time) >= PAIR_HOLD_MS) {
+        select_channel(link_key, 1);
+        link_key_paired = 1;
+    }
     if (alt_tab_active && (alt_tab_layers ? (layer_state & alt_tab_layers) != alt_tab_layers : !alt_tab_held && timer_elapsed(alt_tab_time) >= ALT_TAB_TIMEOUT)) {
         unregister_code(KC_LALT);
         alt_tab_active = false;
@@ -301,8 +466,12 @@ void housekeeping_task_kb(void) {
      * stock firmware. */
     link_lcd_set(LCD_LOCKS, (host_keyboard_leds() & 0x07) | (keymap_config.no_gui ? LCD_LOCKS_WIN_LOCK : 0));
     link_lcd_set(LCD_ROLLER, roller_light ? LCD_ROLLER_LIGHT : LCD_ROLLER_VOLUME);
-    link_lcd_set(LCD_STATUS, mac_state == 1 ? LCD_STATUS_WIRED | LCD_STATUS_MAC : LCD_STATUS_WIRED);
+    status_task();
     link_task();
+    if (timer_elapsed(tick_time) >= TICK_MS) {
+        tick_time = timer_read();
+        m_led_task();
+    }
 }
 
 /*
@@ -310,15 +479,21 @@ void housekeeping_task_kb(void) {
  * USB meter that does not read much below 20 mA). Drives P7.5 low, calls link_suspend_begin(), drives P4.7 low, and
  * calls link_suspend() to send B6. On bus resume, drives both pins high and restarts the link.
  *
- * Skip this sequence if suspend fires before USB is configured while P4.3 shows USB power. Sending B6 then would blank
- * the LCD on plug-in (stock firmware only suspends after 5 s without SOF). The USB controller signals suspend whenever
- * the bus is idle: between attach and the first bus reset, or with no host on battery or a charger. Booting on battery
- * with no cable still runs this sequence and sends B6.
+ * If suspend fires before two F1 replies have determined the mode, stop the USB device instead of powering down so the
+ * MCU can finish reading the switches; set_mode() restarts USB in wired mode. (The USB controller signals suspend on an
+ * idle bus between attach and the first bus reset, as well as with no host on battery or a charger.)
+ *
+ * Also skip this sequence if suspend fires before USB configuration while P4.3 shows USB power: sending B6 there blanks
+ * the LCD at plug-in (stock only suspends after 5 s without SOF). Booting on battery with no cable still runs the
+ * sequence and sends B6.
  */
 static __xdata uint8_t suspend_sent; /* 1 while suspended if the suspend sequence ran */
 
 void suspend_power_down_kb(void) {
-    if (usb_configured || !gpio_read_pin(PORT4_3)) {
+    if (k761_mode == MODE_NONE) {
+        usb_device_stop();
+        usb_stopped = 1;
+    } else if (usb_configured || !gpio_read_pin(PORT4_3)) {
         suspend_sent = 1;
         gpio_write_pin_low(PORT7_5);
         link_suspend_begin();

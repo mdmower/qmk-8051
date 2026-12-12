@@ -24,9 +24,16 @@
 #define LED_FX_ROWS 6
 #define LED_FX_SKIP_ENABLE
 /* EEPROM layout: LED_FX_SAVE_SIZE bytes of lighting settings (led_fx.h), followed by REDRAGON_KB_SETTINGS bytes for
- * roller mode and time format (k761.c). */
-#define REDRAGON_KB_SETTINGS 2
-#define EECONFIG_KB_DATA_SIZE 8
+ * roller mode, time format, and BT channel (k761.c). */
+#define REDRAGON_KB_SETTINGS 3
+#define EECONFIG_KB_DATA_SIZE 9
+/* LEDs are lit when USB is configured and not suspended, or in 2.4G/BT mode (link_mode > 0x01; 0x01 is LINK_MODE_WIRED
+ * in link.h). The USB device is stopped in 2.4G/BT mode, and at startup until the switch position is known. Keeping
+ * LEDs off at startup prevents them from flashing on and off before the host configures USB. */
+#ifndef __ASSEMBLER__
+extern __xdata unsigned char link_mode;
+#endif
+#define LED_PWM_LIT ((usb_configured && !usb_suspended) || link_mode > 0x01)
 
 /* Roller (configured in keyboard.json): one step per detent, covering a full quadrature cycle on P0.6 and P0.7. QMK
  * treats P0.6 (pin_a) leading as clockwise, which matches the stock firmware's Volume Up direction. Waits 10 ms between
