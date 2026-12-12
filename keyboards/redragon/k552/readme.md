@@ -1,4 +1,4 @@
-# Redragon K552RGB-2
+# Redragon K552RGB-2 Kumara
 
 Tenkeyless (TKL) ANSI mechanical keyboard (Kumara RGB). Only revisions using the Evision VS11K28A microcontroller (WCH CH555 family) with stock USB ID `320f:5000` are supported; revisions using a Sonix MCU are not supported.
 

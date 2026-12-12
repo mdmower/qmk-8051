@@ -1,9 +1,9 @@
-# Redragon K668 Trundle
+# Redragon K668-RGB Trundle
 
-Full-size wired ANSI mechanical keyboard with four extra shortcut keys above the numpad and RGB side strips, using a Sinowealth SH68F90A microcontroller. Only the wired K668 RGB (`258a:0049`) is supported; wireless K668 models are not supported. Because other Redragon keyboards share USB ID `258a:0049`, verify that the label on the back of your keyboard states **K668**.
+The K668-RGB is a full-size wired ANSI mechanical keyboard with four extra shortcut keys above the numpad and RGB side strips. It uses a Sinowealth SH68F90A microcontroller. Only the wired version (stock USB ID `258a:0049`) is supported; wireless K668 models are not. Because other keyboards may share that USB ID, check the label on the back to make sure the model number starts with **K668** and ends with **-RGB** (for example, `K668WBO-RGB`).
 
 - **Keyboard Maintainer:** [mdmower](https://github.com/mdmower)
-- **Hardware Supported:** Wired Redragon K668 RGB with Sinowealth SH68F90A MCU (stock `258a:0049`, QMK `5244:0668`)
+- **Hardware Supported:** Wired Redragon K668-RGB with a Sinowealth SH68F90A MCU (stock USB ID `258a:0049`, QMK `5244:0668`)
 - **Status:** Tested on Linux and Windows 11
 
 Before flashing for the first time, follow the [Prerequisites](../../../readme.md#prerequisites) and [Getting Started](../../../readme.md#getting-started) sections in the top-level README to install the Sinowealth ISP udev rule (on Linux) and back up your stock firmware:

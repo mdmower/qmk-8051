@@ -1,4 +1,4 @@
-# Redragon K551RGB-1
+# Redragon K551RGB-1 Mitra
 
 Full-size ANSI mechanical keyboard (Mitra RGB). Only revisions using the Evision VS11K28A microcontroller (WCH CH555 family) with stock USB ID `320f:5000` are supported; revisions using a Sonix MCU are not supported.
 

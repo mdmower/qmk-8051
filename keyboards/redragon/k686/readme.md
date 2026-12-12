@@ -1,6 +1,6 @@
-# Redragon K686 Eisa Pro
+# Redragon K686-RGB-PRO Eisa
 
-98-key ANSI mechanical keyboard with a knob, a MAC/WIN switch, and a battery for its 2.4 GHz and Bluetooth modes, using a Sinowealth SH68F90A microcontroller. Because other keyboards share the stock USB ID `258a:010c`, verify that the label on the back of your keyboard states **K686**.
+The K686-RGB-PRO is a 98-key ANSI mechanical keyboard with a knob, a MAC/WIN switch, and a battery for 2.4 GHz and Bluetooth modes. It uses a Sinowealth SH68F90A microcontroller. Because other keyboards may share its stock `258a:010c` USB ID, check the label on the back to make sure the model number starts with **K686** and ends with **-RGB-PRO** (for example, `K686WB-RGB-PRO`).
 
 - **Keyboard Maintainer:** [mdmower](https://github.com/mdmower)
 - **Hardware Supported:** Redragon K686WB-RGB-PRO with Sinowealth SH68F90A MCU (stock `258a:010c`, QMK `5244:0686`)

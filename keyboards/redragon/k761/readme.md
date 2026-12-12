@@ -1,4 +1,4 @@
-# Redragon K761 Wyvern LCD Pro
+# Redragon K761-RGB-PRO Wyvern LCD
 
 Full-size 104-key ANSI mechanical keyboard with a knob, a WIN/MAC switch, a color LCD, and a battery for its 2.4 GHz and Bluetooth modes, using a Sinowealth SH68F90A microcontroller. A second chip, a Sinowealth SH87F8818, handles the LCD and radio, and QMK communicates with it over a serial link.
 

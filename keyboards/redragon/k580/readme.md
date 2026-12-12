@@ -1,4 +1,4 @@
-# Redragon K580RGB
+# Redragon K580RGB Vata
 
 Full-size ANSI mechanical keyboard (Vata RGB) with dedicated macro keys (`G1–G5`, `Rec`), media keys, a volume/brightness roller, and RGB side strips. Only revisions using the Evision VS11K33A microcontroller (WCH CH555 family) with stock USB ID `320f:5000` are supported; revisions using a Sonix MCU are not supported.
 

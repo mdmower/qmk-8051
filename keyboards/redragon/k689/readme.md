@@ -1,9 +1,9 @@
-# Redragon K689 Wyvern
+# Redragon K689-RGB Wyvern
 
-Full-size wired ANSI mechanical keyboard with four extra shortcut keys above the numpad, using a Sinowealth SH68F90A microcontroller. Only the wired K689 RGB (`258a:010c`) is supported; wireless K689 models are not supported. Because other Redragon keyboards share USB ID `258a:010c`, verify that the label on the back of your keyboard states **K689**.
+The K689-RGB is a full-size wired ANSI mechanical keyboard with four extra shortcut keys above the numpad. It uses a Sinowealth SH68F90A microcontroller. Only the wired version (stock USB ID `258a:010c`) is supported; wireless K689 models are not. Because other keyboards may share that USB ID, check the label on the back to make sure the model number starts with **K689** and ends with **-RGB** (for example, `K689WBB-RGB`).
 
 - **Keyboard Maintainer:** [mdmower](https://github.com/mdmower)
-- **Hardware Supported:** Wired Redragon K689 RGB with Sinowealth SH68F90A MCU (stock `258a:010c`, QMK `5244:0689`)
+- **Hardware Supported:** Wired Redragon K689-RGB with a Sinowealth SH68F90A MCU (stock USB ID `258a:010c`, QMK `5244:0689`)
 - **Status:** Tested on Linux
 
 Before flashing for the first time, follow the [Prerequisites](../../../readme.md#prerequisites) and [Getting Started](../../../readme.md#getting-started) sections in the top-level README to install the Sinowealth ISP udev rule (on Linux) and back up your stock firmware:

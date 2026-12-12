@@ -1,5 +1,5 @@
 {
-  "name": "Redragon K582 Surara RGB (QMK)",
+  "name": "Redragon K582RGB Surara (QMK)",
   "vendorId": "0x5244",
   "productId": "0x0582",
   "matrix": {

@@ -1,5 +1,5 @@
 {
-  "name": "Redragon K551 Mitra RGB (QMK)",
+  "name": "Redragon K551RGB-1 Mitra (QMK)",
   "vendorId": "0x5244",
   "productId": "0x0551",
   "matrix": {

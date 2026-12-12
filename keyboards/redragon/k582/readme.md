@@ -1,4 +1,4 @@
-# Redragon K582RGB
+# Redragon K582RGB Surara
 
 Full-size ANSI mechanical keyboard (Surara RGB). Only K582RGB and K582RGB SE revisions using the Evision VS11K28A microcontroller (WCH CH555 family) with stock USB ID `320f:5000` are supported; other revisions that may exist with a Sonix MCU are not supported.
 
