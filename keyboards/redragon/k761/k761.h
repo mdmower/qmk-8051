@@ -10,6 +10,7 @@
  *   K761_RLMD             toggle roller mode between volume and key LED brightness (saved with lighting settings)
  *   K761_RLDN, K761_RLUP  roller down/up (encoder map): adjust volume or key LED brightness
  *   K761_RLPR             roller press: mute (volume mode) or toggle key LEDs (brightness mode)
+ *   K761_VCMD             Voice Command consumer usage (0xCF) for F4 on the MAC base layer (no built-in QMK keycode)
  */
 enum k761_keycodes {
     K761_ATAB = RD_KB_SAFE_RANGE,
@@ -17,4 +18,5 @@ enum k761_keycodes {
     K761_RLDN,
     K761_RLUP,
     K761_RLPR,
+    K761_VCMD,
 };

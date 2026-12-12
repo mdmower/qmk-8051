@@ -2,6 +2,7 @@
 
 #include "k761.h"
 #include "led_pwm.h"
+#include "link.h"
 
 /* Saved in EEPROM alongside lighting settings:
  *   [0] roller mode (0 = volume, 1 = key LED brightness) */
@@ -18,7 +19,9 @@ _Static_assert(LED_PWM_ROWS == 6 && (1 LED_PWM_COLUMN_PINS(NOT_RESERVED)), "LED_
  * before directions):
  * - Key matrix: rows (shared with LED columns) are outputs driven high; the six key inputs are inputs with pull-ups.
  * - LEDs: channels on P1-P3 are outputs driven low.
- * - Other chip: TXD (P5.5) is an output driven high; RXD (P5.6), request line P4.1, and P0.5 are inputs with pull-ups.
+ * - Other chip (link.c): TXD (P5.5) is an output driven high until the EUART sends its first byte; RXD (P5.6), request
+ *   line P4.1, and P0.5 are inputs with pull-ups. P4.1 has its data bit at 0, so link.c drives it low by making it an
+ *   output.
  * - Roller: P0.6 and P0.7 are inputs with pull-ups.
  * - USB: P0.0 and P0.1 are the USB pins; P4.3 (USB power, inferred) is an input without a pull-up.
  * - Other outputs: P4.7 and P7.5 driven high; P7.6 and P7.7 driven low.
@@ -65,8 +68,12 @@ void early_hardware_init_pre(void) {
 
 void keyboard_post_init_kb(void) {
     redragon_init();
+    link_init();
     keyboard_post_init_user();
 }
+
+/* Consumer page usage for K761_VCMD */
+#define VOICE_COMMAND 0x0CF
 
 /* K761_ATAB (matches stock firmware): the first press holds Alt. If triggered from a layer above the base layer, Alt is
  * released when that layer turns off; otherwise, it is released ALT_TAB_TIMEOUT ms after the last release. The stock
@@ -125,8 +132,45 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
                 register_code(KC_MUTE);
             }
             return false;
+        case K761_VCMD:
+            host_consumer_send(record->event.pressed ? VOICE_COMMAND : 0);
+            return false;
     }
     return true;
+}
+
+/* Process the WIN/MAC switch from F1 reply byte 4 (called by link.c). As in stock firmware, a new position takes effect
+ * after two consecutive identical replies. The 2.4G/OFF/BT switch is ignored. Default layer is 0 for WIN and 2 for MAC
+ * (layers 2-3 hold the stock MAC keymaps). Entering MAC mode clears and saves Win Lock (matching GU_TOGG and K686),
+ * unlike stock firmware, which leaves it enabled and ignores it in MAC mode. */
+#define SWITCH_REPLIES 2
+static __xdata uint8_t win_replies;
+static __xdata uint8_t mac_replies;
+static __xdata uint8_t mac_state = 0xFF;
+
+void link_switches_received(uint8_t switches) {
+    uint8_t mac = (switches & LINK_SW_MAC) ? 1 : 0;
+
+    if (mac) {
+        win_replies = 0;
+        if (mac_replies < SWITCH_REPLIES) {
+            mac_replies++;
+        }
+    } else {
+        mac_replies = 0;
+        if (win_replies < SWITCH_REPLIES) {
+            win_replies++;
+        }
+    }
+    if ((mac ? mac_replies : win_replies) < SWITCH_REPLIES || mac == mac_state) {
+        return;
+    }
+    mac_state = mac;
+    default_layer_set((layer_state_t)1 << (mac ? 2 : 0));
+    if (mac && keymap_config.no_gui) {
+        keymap_config.no_gui = false;
+        eeconfig_update_keymap(&keymap_config);
+    }
 }
 
 #define INDICATOR_VAL 208
@@ -150,4 +194,5 @@ void housekeeping_task_kb(void) {
         alt_tab_active = false;
     }
     redragon_task();
+    link_task();
 }
