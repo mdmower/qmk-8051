@@ -8,7 +8,7 @@
 
 /* Maximum reply bytes kept, matching the stock firmware. */
 #define LINK_RX_MAX 30
-/* Length of an F1 reply, matching the stock firmware. */
+/* Length of an F1 or A0 reply, matching the stock firmware. */
 #define LINK_REPLY_LEN 6
 /* F1 reply byte 4 encodes the slide switches: bit 7 is set in MAC mode, and bits 5:4 (LINK_SW_MODE) are 11 = OFF, 10 =
  * 2.4G, 01 = BT. */
@@ -16,10 +16,42 @@
 #define LINK_SW_MODE 0x30
 #define LINK_SW_BT 0x10
 
-/* Initialize EUART0 with the stock baud rate and interrupt priority, then start F1 polling. */
+#define LINK_USB_POWER_UNKNOWN 0xFF
+
+/* Debounced P4.3 level (USB power); LINK_USB_POWER_UNKNOWN until first sampled. */
+extern __xdata uint8_t link_usb_power;
+/* Battery percentage from the last A0 reply (starts at 99). */
+extern __xdata uint8_t link_battery;
+/* LCD frames, ordered by the stock firmware's send priority. Each takes one data byte; the remaining data bytes are
+ * 0. */
+enum {
+    LCD_STATUS,  /* 50 02: connection status */
+    LCD_BATTERY, /* 50 04: battery level (set by link.c) */
+    LCD_LOCKS,   /* 50 13: lock states */
+    LCD_SCREEN,  /* 50 15: screen selection */
+    LCD_ROLLER,  /* 50 18: roller icon */
+    LCD_COUNT
+};
+/* LCD_SCREEN payload value */
+#define LCD_SCREEN_HOME 0x00 /* home screen 1 */
+/* LCD_STATUS bitmask: wired, ORed with LCD_STATUS_MAC in MAC mode. */
+#define LCD_STATUS_WIRED 0x01
+#define LCD_STATUS_MAC 0x80
+/* LCD_LOCKS value: Num Lock, Caps Lock, and Scroll Lock in bits 0-2 (as in the HID LED report), plus this bit for Win
+ * Lock. The other chip draws only Caps Lock and Win Lock. */
+#define LCD_LOCKS_WIN_LOCK 0x08
+/* LCD_ROLLER values: the other chip shows icon 1 until it receives this frame. */
+#define LCD_ROLLER_VOLUME 1
+#define LCD_ROLLER_LIGHT 0
+
+/* Initialize EUART0 with the stock baud rate and interrupt priority, then start F1/A0 polling and USB power
+ * sampling. */
 void link_init(void);
-/* Main-loop link driver: polls F1 every LINK_POLL_MS and processes replies. */
+/* Main-loop link driver: sends queued frames, polls F1 every LINK_POLL_MS and A0 every 10 s, and processes replies.
+ * Also sends C3 and updates the LCD battery frame on USB power changes. */
 void link_task(void);
+/* Sets an LCD frame's data byte and queues the frame if the value changed. */
+void link_lcd_set(uint8_t frame, uint8_t value);
 /* Called by link_task() with byte 4 of each F1 reply where byte 1 is F1 and byte 3 is not AA (the replies the stock
  * firmware treats as switch positions). Defined in k761.c. */
 void link_switches_received(uint8_t switches);

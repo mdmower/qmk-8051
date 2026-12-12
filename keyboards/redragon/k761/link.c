@@ -10,7 +10,12 @@
  *   ignored.
  *
  * 5A frame format: [5A, cmd, frame_len, data..., checksum], where checksum = FF - sum(cmd, frame_len, data...). Every
- * 5A frame expects a reply. link.c sends one command (timed to match stock firmware): F1 00 (switch positions).
+ * 5A frame expects a reply. Commands (timed to match stock firmware): F1 00 (switch positions), A0 00 (battery level),
+ * and C3 (USB power level).
+ *
+ * LCD frames: [50, cmd, data_len, data..., checksum], using the same checksum formula: FF - sum(cmd, data_len,
+ * data...). They expect no reply and skip the P4.1 handshake. The other chip caches each frame's data and renders its
+ * screens from that cache. link.c sends the battery frame automatically, plus anything queued with link_lcd_set().
  */
 
 #include "link.h"
@@ -20,29 +25,79 @@
 /* P4.1 bit in P4CR */
 #define REQUEST_BIT 0x02
 /* Stock firmware timing: F1 every 420 ms; first byte 1.0-1.2 ms after P4.1 goes low; reply timeout 600 ms after the
- * last byte. Because the timer has 1 ms resolution, LINK_WAKE_MS gives a 1-2 ms delay. A 5-byte frame takes ~0.2 ms on
- * the wire. */
+ * last byte (30 ms for A0). Because the timer has 1 ms resolution, LINK_WAKE_MS gives a 1-2 ms delay. A 5-byte frame
+ * takes ~0.2 ms on the wire. */
 #define LINK_POLL_MS 420
 #define LINK_WAKE_MS 2
 #define LINK_TX_TIMEOUT_MS 10
 #define LINK_REPLY_TIMEOUT_MS 600
+#define LINK_SHORT_TIMEOUT_MS 30
+/* Stock firmware sends A0 3 s after any USB power level change (including startup), then every 10 s. We measure the 10
+ * s interval from send rather than reply. */
+#define LINK_BATTERY_FIRST_MS 3000
+#define LINK_BATTERY_MS 10000
+/* Stock firmware holds off LCD frames for 400 ms after startup and blocks 5A frames while any LCD frame is pending in
+ * that window. After each LCD frame, it waits two 20 ms ticks (20-40 ms) before sending anything else; we wait a flat
+ * 40 ms. */
+#define LCD_START_MS 400
+#define LCD_SPACING_MS 40
+/* The stock firmware samples P4.3 (inferred to be USB power) every 20 ms; a new level takes effect after 10 consecutive
+ * samples differ from the current one. Because the level starts unknown, the first level takes effect 200 ms after
+ * startup. */
+#define USB_POWER_POLL_MS 20
+#define USB_POWER_SAMPLES 10
 
 #define FRAME_START 0x5A
+#define LCD_FRAME_START 0x50
 #define CMD_F1 0xF1
+#define CMD_A0 0xA0
+#define CMD_C3 0xC3
 #define REQUEST_FRAME 5
+/* Expected reply length for C3 (matches stock). */
+#define LINK_REPLY_SHORT 4
+/* Longest frame: the LCD battery frame (3 header bytes, 4 data bytes, and the checksum) */
+#define TX_MAX 8
 /* Reply byte 3 is AA for A0 and other commands, never for F1 (stock firmware 0x3108). */
 #define REPLY_OTHER 0xAA
 
+/* Initial battery percentage before the first A0 reply, matching the stock firmware. BATTERY_USB is the charging-bolt
+ * bit in the battery frame. */
+#define BATTERY_DEFAULT 99
+#define BATTERY_FULL 100
+#define BATTERY_USB 0x80
+
+/* Initial lcd_value for all frames. Since 0xFF is outside every valid range, the first link_lcd_set() call always
+ * queues the frame. */
+#define LCD_UNSET 0xFF
+
+static __code const uint8_t lcd_bit[LCD_COUNT] = {0x01, 0x02, 0x04, 0x08, 0x10};
+static __code const uint8_t lcd_cmd[LCD_COUNT] = {0x02, 0x04, 0x13, 0x15, 0x18};
+static __code const uint8_t lcd_len[LCD_COUNT] = {2, 4, 1, 2, 1};
 enum { STATE_IDLE, STATE_WAKE, STATE_SEND, STATE_REPLY };
 
-static __xdata uint8_t          tx_buf[REQUEST_FRAME];
+__xdata uint8_t link_usb_power;
+__xdata uint8_t link_battery;
+
+static __xdata uint8_t          tx_buf[TX_MAX];
 static __xdata uint8_t          rx_buf[LINK_RX_MAX];
 static volatile __xdata uint8_t tx_busy;
 static __xdata uint8_t          state;
+static __xdata uint8_t          request; /* command of the 5A frame being sent, or 0 for an LCD frame */
+static __xdata uint8_t          reply_len;
+static __xdata uint16_t         reply_timeout;
 static __xdata uint16_t         poll_time;
+static __xdata uint16_t         battery_time;
 static __xdata uint16_t         state_time;
+static __xdata uint16_t         lcd_time;
+static __xdata uint8_t          lcd_sent; /* 1 once the first LCD frame is sent */
+static __xdata uint8_t          lcd_pending;
+static __xdata uint8_t          lcd_value[LCD_COUNT];
+static __xdata uint16_t         usb_time;
+static __xdata uint8_t          usb_samples;
+static __xdata uint8_t          usb_notify; /* 1 until the other chip answers C3 */
 
 /* Keep the ISR's indices in direct RAM, since xdata access is slower and this handler delays the PWM0 handler. */
+static __data uint8_t          tx_len;
 static __data uint8_t          tx_pos;
 static volatile __data uint8_t rx_len;
 
@@ -59,7 +114,7 @@ MCS51_ISR(link_isr, INT_NO_EUART0) {
         }
     } else if (TI) {
         TI = 0;
-        if (++tx_pos < REQUEST_FRAME) {
+        if (++tx_pos < tx_len) {
             SBUF = tx_buf[tx_pos];
         } else {
             P4CR &= ~REQUEST_BIT;
@@ -73,30 +128,85 @@ MCS51_ISR(link_isr, INT_NO_EUART0) {
 }
 #pragma restore
 
-/* Transmits the F1 frame and starts a new reply. link_task() must drive P4.1 low beforehand; the ISR releases it after
- * the last byte. */
-static void send_request(void) {
+/* Transmits tx_buf[0] through tx_buf[len - 2] followed by the checksum, and starts a new reply. For a 5A frame,
+ * link_task() must drive P4.1 low beforehand; the ISR releases it after the last byte. */
+static void tx_start(uint8_t len) {
     uint8_t i;
     uint8_t sum = 0;
 
-    tx_buf[0] = FRAME_START;
-    tx_buf[1] = CMD_F1;
-    tx_buf[2] = REQUEST_FRAME;
-    tx_buf[3] = 0;
-    for (i = 1; i < REQUEST_FRAME - 1; i++) {
+    for (i = 1; i < len - 1; i++) {
         sum += tx_buf[i];
     }
-    tx_buf[REQUEST_FRAME - 1] = 0xFF - sum;
+    tx_buf[len - 1] = 0xFF - sum;
 
     rx_len  = 0;
+    tx_len  = len;
     tx_pos  = 0;
     tx_busy = 1;
     SBUF    = tx_buf[0];
 }
 
+/* Frame payloads: C3 sends the USB power level; F1 and A0 send 0. */
+static void send_request(void) {
+    tx_buf[0] = FRAME_START;
+    tx_buf[1] = request;
+    tx_buf[2] = REQUEST_FRAME;
+    tx_buf[3] = request == CMD_C3 ? link_usb_power : 0;
+    tx_start(REQUEST_FRAME);
+}
+
+/* Sends the highest-priority queued LCD frame, using the stock firmware's priority order. */
+static void send_lcd(void) {
+    uint8_t frame = 0;
+    uint8_t len;
+    uint8_t i;
+
+    while (!(lcd_pending & lcd_bit[frame])) {
+        frame++;
+    }
+    lcd_pending &= ~lcd_bit[frame];
+    len       = lcd_len[frame];
+    tx_buf[0] = LCD_FRAME_START;
+    tx_buf[1] = lcd_cmd[frame];
+    tx_buf[2] = len;
+    tx_buf[3] = lcd_value[frame];
+    for (i = 4; i < len + 3; i++) {
+        tx_buf[i] = 0;
+    }
+    request = 0;
+    tx_start(len + 4);
+}
+
+void link_lcd_set(uint8_t frame, uint8_t value) {
+    if (lcd_value[frame] != value) {
+        lcd_value[frame] = value;
+        lcd_pending |= lcd_bit[frame];
+    }
+}
+
+/* Queues the battery frame even when the data has not changed, matching the stock firmware after each A0 reply and USB
+ * power change. The data byte holds the battery percentage, with BATTERY_USB set when on USB power and below 100%. */
+static void battery_update(void) {
+    lcd_value[LCD_BATTERY] = link_usb_power == 1 && link_battery < BATTERY_FULL ? link_battery | BATTERY_USB : link_battery;
+    lcd_pending |= lcd_bit[LCD_BATTERY];
+}
+
+/* Drive P4.1 low and start a 5A frame; link_task() sends the first byte after LINK_WAKE_MS. */
+static void request_start(uint8_t cmd) {
+    request       = cmd;
+    reply_len     = cmd == CMD_F1 || cmd == CMD_A0 ? LINK_REPLY_LEN : LINK_REPLY_SHORT;
+    reply_timeout = cmd == CMD_A0 ? LINK_SHORT_TIMEOUT_MS : LINK_REPLY_TIMEOUT_MS;
+    state_time    = timer_read();
+    P4_1          = 0;
+    P4CR |= REQUEST_BIT;
+    state = STATE_WAKE;
+}
+
 /* The baud rate generator counts from SBRT = 0x7FFB to 0x7FFF, plus SFINE = 12 extra system clocks per bit (datasheet
  * 8.5.3). */
 void link_init(void) {
+    uint8_t i;
+
     IEN1 &= ~bES0;
     SCON  = 0x50;
     SBRTH = bSBRTEN | 0x7F;
@@ -108,21 +218,59 @@ void link_init(void) {
     IPH1 |= bPS0H;
     IPL1 |= bPS0L;
     IEN1 |= bES0;
-    poll_time = timer_read();
+    for (i = 0; i < LCD_COUNT; i++) {
+        lcd_value[i] = LCD_UNSET;
+    }
+    poll_time      = timer_read();
+    lcd_time       = poll_time;
+    usb_time       = poll_time;
+    battery_time   = poll_time - (LINK_BATTERY_MS - LINK_BATTERY_FIRST_MS);
+    link_usb_power = LINK_USB_POWER_UNKNOWN;
+    link_battery   = BATTERY_DEFAULT;
 }
 
 void link_task(void) {
     uint8_t  n;
+    uint8_t  ok;
     uint16_t t;
+
+    if (timer_elapsed(usb_time) >= USB_POWER_POLL_MS) {
+        usb_time = timer_read();
+        n        = P4_3;
+        if (n == link_usb_power) {
+            usb_samples = 0;
+        } else if (++usb_samples >= USB_POWER_SAMPLES) {
+            usb_samples    = 0;
+            link_usb_power = n;
+            usb_notify     = 1;
+            battery_time   = timer_read() - (LINK_BATTERY_MS - LINK_BATTERY_FIRST_MS);
+            battery_update();
+        }
+    }
 
     switch (state) {
         case STATE_IDLE:
-            if (timer_elapsed(poll_time) >= LINK_POLL_MS) {
-                poll_time  = timer_read();
-                state_time = poll_time;
-                P4_1       = 0;
-                P4CR |= REQUEST_BIT;
-                state = STATE_WAKE;
+            if (lcd_sent && timer_elapsed(lcd_time) < LCD_SPACING_MS) {
+                break;
+            }
+            /* LCD frames go first, then 5A frames in stock priority order (0xA37F): C3, F1, A0. C3 retries until
+             * acknowledged. */
+            if (lcd_pending) {
+                if (lcd_sent || timer_elapsed(lcd_time) >= LCD_START_MS) {
+                    lcd_time   = timer_read();
+                    lcd_sent   = 1;
+                    state_time = lcd_time;
+                    send_lcd();
+                    state = STATE_SEND;
+                }
+            } else if (usb_notify) {
+                request_start(CMD_C3);
+            } else if (timer_elapsed(poll_time) >= LINK_POLL_MS) {
+                poll_time = timer_read();
+                request_start(CMD_F1);
+            } else if (timer_elapsed(battery_time) >= LINK_BATTERY_MS) {
+                battery_time = timer_read();
+                request_start(CMD_A0);
             }
             break;
         case STATE_WAKE:
@@ -135,7 +283,7 @@ void link_task(void) {
         case STATE_SEND:
             if (!tx_busy) {
                 state_time = timer_read();
-                state      = STATE_REPLY;
+                state      = request ? STATE_REPLY : STATE_IDLE;
             } else if (timer_elapsed(state_time) >= LINK_TX_TIMEOUT_MS) {
                 IEN1 &= ~bES0;
                 P4CR &= ~REQUEST_BIT;
@@ -147,12 +295,28 @@ void link_task(void) {
         case STATE_REPLY:
             n = rx_len;
             t = timer_elapsed(state_time);
-            if (n < LINK_REPLY_LEN && t < LINK_REPLY_TIMEOUT_MS) {
+            if (n < reply_len && t < reply_timeout) {
                 break;
             }
             state = STATE_IDLE;
-            if (n >= LINK_REPLY_LEN && rx_buf[0] == FRAME_START && rx_buf[1] == CMD_F1 && rx_buf[3] != REPLY_OTHER) {
-                link_switches_received(rx_buf[4]);
+            ok    = n >= LINK_REPLY_SHORT && rx_buf[0] == FRAME_START && rx_buf[1] == request && rx_buf[3] == REPLY_OTHER;
+            if (request == CMD_F1) {
+                if (n >= LINK_REPLY_LEN && rx_buf[0] == FRAME_START && rx_buf[1] == CMD_F1 && rx_buf[3] != REPLY_OTHER) {
+                    link_switches_received(rx_buf[4]);
+                }
+            } else if (request == CMD_C3) {
+                /* If the USB power level changed after C3 was sent, keep C3 pending so it is resent with the new
+                 * level. */
+                if (ok && tx_buf[3] == link_usb_power) {
+                    usb_notify = 0;
+                }
+            } else if (request == CMD_A0) {
+                if (n >= LINK_REPLY_LEN && ok) {
+                    /* Reply byte 2 is the battery percentage (stock firmware 0x3336). A value above 100 would
+                     * select a full-screen image on the other chip. */
+                    link_battery = rx_buf[2] > BATTERY_FULL ? BATTERY_FULL : rx_buf[2];
+                    battery_update();
+                }
             }
             break;
     }

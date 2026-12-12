@@ -66,9 +66,14 @@ void early_hardware_init_pre(void) {
     gpio_write_pin_high(PORT6_0);
 }
 
+/* Skip the stock startup animation and go straight to the home screen. The other chip triggers that animation on the
+ * stock firmware's first LCD frame (50 08 01 00), so we never send it or the connection splash (50 17). Until the
+ * switches are read, report wired WIN mode to match the default layer. */
 void keyboard_post_init_kb(void) {
     redragon_init();
     link_init();
+    link_lcd_set(LCD_STATUS, LCD_STATUS_WIRED);
+    link_lcd_set(LCD_SCREEN, LCD_SCREEN_HOME);
     keyboard_post_init_user();
 }
 
@@ -194,5 +199,10 @@ void housekeeping_task_kb(void) {
         alt_tab_active = false;
     }
     redragon_task();
+    /* MAC mode clears Win Lock in link_switches_received(), so the Win Lock bit is set only in WIN mode, matching the
+     * stock firmware. */
+    link_lcd_set(LCD_LOCKS, (host_keyboard_leds() & 0x07) | (keymap_config.no_gui ? LCD_LOCKS_WIN_LOCK : 0));
+    link_lcd_set(LCD_ROLLER, roller_light ? LCD_ROLLER_LIGHT : LCD_ROLLER_VOLUME);
+    link_lcd_set(LCD_STATUS, mac_state == 1 ? LCD_STATUS_WIRED | LCD_STATUS_MAC : LCD_STATUS_WIRED);
     link_task();
 }
