@@ -33,6 +33,9 @@
  * pressing and releasing an encoder-map keycode. */
 #define ENCODER_MAP_KEY_DELAY 10
 
+/* Power down the MCU during USB suspend; keys wake it if the host enabled remote wake-up (see k761.c). */
+#define SH68F90_SUSPEND_SLEEP
+
 /* The NKRO report has a 14-byte key bitmap (usages 0x00-0x6F) so that it fits a 16-byte packet of the shared
  * endpoint. The keymap has no keycode above 0x6F. */
 #define NKRO_REPORT_BITS 14

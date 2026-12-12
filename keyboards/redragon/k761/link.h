@@ -16,6 +16,8 @@
 #define LINK_SW_MODE 0x30
 #define LINK_SW_BT 0x10
 
+/* Mode byte for B4 (matches stock): wired */
+#define LINK_MODE_WIRED 0x01
 #define LINK_USB_POWER_UNKNOWN 0xFF
 
 /* Debounced P4.3 level (USB power); LINK_USB_POWER_UNKNOWN until first sampled. */
@@ -58,11 +60,33 @@ void link_init(void);
 /* Main-loop link driver: sends queued frames, polls F1 every LINK_POLL_MS and A0 every 10 s, and processes replies.
  * Also sends C3 and updates the LCD battery frame on USB power changes. */
 void link_task(void);
+/* Send B4 with the given mode, retrying until the other chip replies. */
+void link_connect(uint8_t mode);
 /* Sets an LCD frame's data byte and queues the frame if the value changed. Use link_lcd_screen() for LCD_SCREEN. */
 void link_lcd_set(uint8_t frame, uint8_t value);
 /* Queues an LCD_SCREEN frame if more than reserve queue slots are free, returning true if queued. Frames are sent in
  * order without deduplicating repeated values. */
 bool link_lcd_screen(uint8_t value, uint8_t reserve);
+/* Call before USB suspend. Blocks until any in-flight exchange finishes, resetting the watchdog while waiting.
+ * Afterward, link_task() sends only B6 until link_resume() is called. */
+void link_suspend_begin(void);
+/* Call after link_suspend_begin(). Sends B6 (matching stock firmware) and waits up to LINK_REPLY_TIMEOUT_MS for the
+ * reply. Unlike stock firmware, which waits indefinitely, this times out so a missing reply cannot stall suspend.
+ * Blocks and resets the watchdog while waiting. */
+void link_suspend(void);
+/* Call before each power-down. Disables UART RX and sets P0.5, P4.1, P5.5, and P5.6 to floating inputs, matching stock
+ * USB suspend. */
+void link_sleep(void);
+/* Call after each wake from power-down to restore what link_sleep() changed. */
+void link_wake(void);
+/*
+ * Call on USB resume. Pulses P4.1 low to match stock wake behavior, re-queues all previously set LCD frames, and
+ * restarts the link with startup delays (LCD frames after LCD_START_MS, A0 after LINK_BATTERY_FIRST_MS).
+ *
+ * After B6, the LCD wakes up blank and the battery frame alone does not restore it, so we resend all LCD frames as at
+ * startup; the caller must still queue LCD_SCREEN. (Stock firmware does not resend LCD frames after USB suspend.)
+ */
+void link_resume(void);
 /* Called by link_task() with byte 4 of each F1 reply where byte 1 is F1 and byte 3 is not AA (the replies the stock
  * firmware treats as switch positions). Defined in k761.c. */
 void link_switches_received(uint8_t switches);

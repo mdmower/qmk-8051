@@ -11,7 +11,7 @@
  *
  * 5A frame format: [5A, cmd, frame_len, data..., checksum], where checksum = FF - sum(cmd, frame_len, data...). Every
  * 5A frame expects a reply. Commands (timed to match stock firmware): F1 00 (switch positions), A0 00 (battery level),
- * and C3 (USB power level).
+ * C3 (USB power level), B4 01 (wired mode, sent after the switch moves to OFF), and B6 00 (sent before USB suspend).
  *
  * LCD frames: [50, cmd, data_len, data..., checksum] (same checksum: FF - sum(cmd, data_len, data...)). They expect no
  * reply and skip the P4.1 handshake. The other chip caches each frame's data and renders its screens from it. link.c
@@ -21,9 +21,14 @@
 #include "link.h"
 #include "mcs51_isr.h"
 #include "timer.h"
+#include "wait.h"
 
 /* P4.1 bit in P4CR */
 #define REQUEST_BIT 0x02
+/* Bit masks for P0.5 in P0PCR, and for TXD (P5.5) and RXD (P5.6) in P5CR and P5PCR. */
+#define P0_5_BIT 0x20
+#define TXD_BIT 0x20
+#define RXD_BIT 0x40
 /* Stock firmware timing: F1 every 420 ms; first byte 1.0-1.2 ms after P4.1 goes low; reply timeout 600 ms after the
  * last byte (30 ms for A0). Because the timer has 1 ms resolution, LINK_WAKE_MS gives a 1-2 ms delay. A 5-byte frame
  * takes ~0.2 ms on the wire. */
@@ -52,8 +57,10 @@
 #define CMD_F1 0xF1
 #define CMD_A0 0xA0
 #define CMD_C3 0xC3
+#define CMD_B4 0xB4
+#define CMD_B6 0xB6
 #define REQUEST_FRAME 5
-/* Expected reply length for C3 (matches stock). */
+/* Expected reply length for C3, B4, and B6 (matches stock). */
 #define LINK_REPLY_SHORT 4
 /* Longest frame: the LCD battery frame (3 header bytes, 4 data bytes, and the checksum) */
 #define TX_MAX 8
@@ -70,8 +77,8 @@
 #define SCREEN_QUEUE 16
 _Static_assert((SCREEN_QUEUE & (SCREEN_QUEUE - 1)) == 0, "SCREEN_QUEUE: a power of 2");
 
-/* Initial lcd_value for all frames. Since 0xFF is outside every valid range, the first link_lcd_set() call always
- * queues the frame. */
+/* Sentinel lcd_value for an unset frame. 0xFF is outside every frame's valid range; link_resume() skips unset frames
+ * rather than sending them (a battery value above 100 would select a full-screen image on the other chip). */
 #define LCD_UNSET 0xFF
 
 static __code const uint8_t lcd_bit[LCD_COUNT] = {0x01, 0x02, 0x04, 0x08, 0x10};
@@ -102,6 +109,10 @@ static __xdata uint8_t          screen_count;
 static __xdata uint16_t         usb_time;
 static __xdata uint8_t          usb_samples;
 static __xdata uint8_t          usb_notify; /* 1 until the other chip answers C3 */
+static __xdata uint8_t          paused;     /* 1 from link_suspend() until link_resume() */
+static __xdata uint8_t          b6_pending; /* 1 from link_suspend() until B6 is sent */
+static __xdata uint8_t          b4_pending; /* 1 until the other chip replies to B4 */
+static __xdata uint8_t          b4_mode;
 
 /* Keep the ISR's indices in direct RAM, since xdata access is slower and this handler delays the PWM0 handler. */
 static __data uint8_t          tx_len;
@@ -153,12 +164,18 @@ static void tx_start(uint8_t len) {
     SBUF    = tx_buf[0];
 }
 
-/* Frame payloads: C3 sends the USB power level; F1 and A0 send 0. */
+/* Frame payloads: C3 sends the USB power level; B4 sends the mode byte; F1, A0, and B6 send 0. Stock puts the C2 reply
+ * count in B6, which is always 0 here since we never send C2. */
 static void send_request(void) {
     tx_buf[0] = FRAME_START;
     tx_buf[1] = request;
     tx_buf[2] = REQUEST_FRAME;
-    tx_buf[3] = request == CMD_C3 ? link_usb_power : 0;
+    tx_buf[3] = 0;
+    if (request == CMD_C3) {
+        tx_buf[3] = link_usb_power;
+    } else if (request == CMD_B4) {
+        tx_buf[3] = b4_mode;
+    }
     tx_start(REQUEST_FRAME);
 }
 
@@ -254,6 +271,11 @@ void link_init(void) {
     link_battery   = BATTERY_DEFAULT;
 }
 
+void link_connect(uint8_t mode) {
+    b4_mode    = mode;
+    b4_pending = 1;
+}
+
 void link_task(void) {
     uint8_t  n;
     uint8_t  ok;
@@ -278,8 +300,18 @@ void link_task(void) {
             if (lcd_sent && timer_elapsed(lcd_time) < LCD_SPACING_MS) {
                 break;
             }
-            /* LCD frames go first, then 5A frames in stock priority order (0xA37F): C3, F1, A0. C3 retries until
-             * acknowledged. */
+            /* Between link_suspend() and link_resume(), only B6 is sent. Every 5A frame pulls P4.1 low; the stock
+             * firmware pulses P4.1 low on wake from USB suspend, presumably to wake the other chip, so other frames are
+             * suppressed while suspended. */
+            if (paused) {
+                if (b6_pending) {
+                    b6_pending = 0;
+                    request_start(CMD_B6);
+                }
+                break;
+            }
+            /* LCD frames go first, then 5A frames in stock priority order (0xA37F): C3, F1, B4, A0. C3 and B4 retry
+             * until acknowledged. */
             if (lcd_pending) {
                 if (lcd_sent || timer_elapsed(lcd_time) >= LCD_START_MS) {
                     lcd_time   = timer_read();
@@ -293,6 +325,8 @@ void link_task(void) {
             } else if (timer_elapsed(poll_time) >= LINK_POLL_MS) {
                 poll_time = timer_read();
                 request_start(CMD_F1);
+            } else if (b4_pending) {
+                request_start(CMD_B4);
             } else if (timer_elapsed(battery_time) >= LINK_BATTERY_MS) {
                 battery_time = timer_read();
                 request_start(CMD_A0);
@@ -342,7 +376,66 @@ void link_task(void) {
                     link_battery = rx_buf[2] > BATTERY_FULL ? BATTERY_FULL : rx_buf[2];
                     battery_update();
                 }
+            } else if (request == CMD_B4 && ok) {
+                b4_pending = 0;
             }
             break;
+    }
+}
+
+/* Both functions read RSTSTAT to reset the watchdog, since finishing an in-flight exchange plus the B6 exchange can
+ * exceed the 1024 ms watchdog period. */
+void link_suspend_begin(void) {
+    paused = 1;
+    while (state != STATE_IDLE) {
+        (void)RSTSTAT;
+        link_task();
+    }
+}
+
+void link_suspend(void) {
+    paused     = 1;
+    b6_pending = 1;
+    while (b6_pending || state != STATE_IDLE) {
+        (void)RSTSTAT;
+        link_task();
+    }
+}
+
+/* Matches the stock firmware (0xEC7C), except stock also disables the entire EUART (0xED9B). Here we only disable
+ * reception so SCON stays in mode 1 for link_wake(). */
+void link_sleep(void) {
+    REN = 0;
+    P0PCR &= ~P0_5_BIT;
+    P4PCR &= ~REQUEST_BIT;
+    P5CR &= ~TXD_BIT;
+    P5PCR &= ~RXD_BIT;
+}
+
+void link_wake(void) {
+    P5PCR |= RXD_BIT;
+    P5CR |= TXD_BIT;
+    P4PCR |= REQUEST_BIT;
+    P0PCR |= P0_5_BIT;
+    REN = 1;
+}
+
+/* Stock firmware pulses P4.1 for 10 NOPs at 24 MHz (~0.5 us, 0x71DC). */
+void link_resume(void) {
+    uint8_t i;
+
+    P4_1 = 0;
+    P4CR |= REQUEST_BIT;
+    wait_us(1);
+    P4CR &= ~REQUEST_BIT;
+    lcd_sent     = 0;
+    lcd_time     = timer_read();
+    poll_time    = lcd_time;
+    battery_time = lcd_time - (LINK_BATTERY_MS - LINK_BATTERY_FIRST_MS);
+    paused       = 0;
+    for (i = 0; i < LCD_COUNT; i++) {
+        if (i != LCD_SCREEN && lcd_value[i] != LCD_UNSET) {
+            lcd_pending |= lcd_bit[i];
+        }
     }
 }

@@ -3,6 +3,7 @@
 #include "k761.h"
 #include "led_pwm.h"
 #include "link.h"
+#include "usb_device.h"
 
 /* Saved in EEPROM alongside lighting settings:
  *   [0] roller mode (0 = volume, 1 = key LED brightness)
@@ -234,18 +235,24 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     return true;
 }
 
-/* Process the WIN/MAC switch from F1 reply byte 4 (called by link.c). As in stock firmware, a new position takes effect
- * after two consecutive identical replies. The 2.4G/OFF/BT switch is ignored. Default layer is 0 for WIN and 2 for MAC
- * (layers 2-3 hold the stock MAC keymaps). Entering MAC mode clears and saves Win Lock (matching GU_TOGG and K686),
- * unlike stock firmware, which leaves it enabled and ignores it in MAC mode. */
+/* Process slide switches from F1 reply byte 4 (called by link.c). As in stock firmware, a new position takes effect
+ * after two consecutive identical replies. At OFF (bits 5:4 = 11), send B4 for wired mode; 2.4G and BT have no effect.
+ * Default layer is 0 for WIN and 2 for MAC (layers 2-3 hold the stock MAC keymaps). Entering MAC mode clears and saves
+ * Win Lock (matching GU_TOGG and K686), unlike stock firmware, which leaves it enabled and ignores it in MAC mode. */
 #define SWITCH_REPLIES 2
 static __xdata uint8_t win_replies;
 static __xdata uint8_t mac_replies;
 static __xdata uint8_t mac_state = 0xFF;
+static __xdata uint8_t off_replies;
 
 void link_switches_received(uint8_t switches) {
     uint8_t mac = (switches & LINK_SW_MAC) ? 1 : 0;
 
+    if ((switches & LINK_SW_MODE) != LINK_SW_MODE) {
+        off_replies = 0;
+    } else if (off_replies < SWITCH_REPLIES && ++off_replies == SWITCH_REPLIES) {
+        link_connect(LINK_MODE_WIRED);
+    }
     if (mac) {
         win_replies = 0;
         if (mac_replies < SWITCH_REPLIES) {
@@ -296,4 +303,58 @@ void housekeeping_task_kb(void) {
     link_lcd_set(LCD_ROLLER, roller_light ? LCD_ROLLER_LIGHT : LCD_ROLLER_VOLUME);
     link_lcd_set(LCD_STATUS, mac_state == 1 ? LCD_STATUS_WIRED | LCD_STATUS_MAC : LCD_STATUS_WIRED);
     link_task();
+}
+
+/*
+ * Matches the stock USB suspend sequence, without F0 frames (their purpose is unknown, and they made no difference on a
+ * USB meter that does not read much below 20 mA). Drives P7.5 low, calls link_suspend_begin(), drives P4.7 low, and
+ * calls link_suspend() to send B6. On bus resume, drives both pins high and restarts the link.
+ *
+ * Skip this sequence if suspend fires before USB is configured while P4.3 shows USB power. Sending B6 then would blank
+ * the LCD on plug-in (stock firmware only suspends after 5 s without SOF). The USB controller signals suspend whenever
+ * the bus is idle: between attach and the first bus reset, or with no host on battery or a charger. Booting on battery
+ * with no cable still runs this sequence and sends B6.
+ */
+static __xdata uint8_t suspend_sent; /* 1 while suspended if the suspend sequence ran */
+
+void suspend_power_down_kb(void) {
+    if (usb_configured || !gpio_read_pin(PORT4_3)) {
+        suspend_sent = 1;
+        gpio_write_pin_low(PORT7_5);
+        link_suspend_begin();
+        gpio_write_pin_low(PORT4_7);
+        link_suspend();
+    }
+    suspend_power_down_user();
+}
+
+void suspend_wakeup_init_kb(void) {
+    if (suspend_sent) {
+        suspend_sent = 0;
+        gpio_write_pin_high(PORT7_5);
+        gpio_write_pin_high(PORT4_7);
+        link_resume();
+        /* The LCD wakes up blank after B6, so re-queue the home screen and exit setup mode (the other chip is no longer
+         * displaying it). */
+        if (setup_state != SETUP_OFF) {
+            setup_end();
+        } else {
+            link_lcd_screen(LCD_SCREEN_HOME, 0);
+        }
+    }
+    suspend_wakeup_init_user();
+}
+
+/* Before each power-down in USB suspend, led_pwm_sleep() disables LEDs and key scan, drives all strobes low, and
+ * enables key wake-up if the host enabled remote wake-up (see led_pwm.h). link_sleep() puts the link pins in their
+ * stock suspend state. Differences from stock: neither the roller (INT3 on P0.7) nor P4.3 wakes the MCU, and P0.6 stays
+ * an input with pull-up instead of being driven high. */
+void sh68f90_sleep_enter_kb(bool key_wake) {
+    led_pwm_sleep(key_wake);
+    link_sleep();
+}
+
+void sh68f90_sleep_exit_kb(void) {
+    link_wake();
+    led_pwm_wake();
 }
