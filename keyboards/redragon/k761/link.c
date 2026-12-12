@@ -13,9 +13,9 @@
  * 5A frame expects a reply. Commands (timed to match stock firmware): F1 00 (switch positions), A0 00 (battery level),
  * and C3 (USB power level).
  *
- * LCD frames: [50, cmd, data_len, data..., checksum], using the same checksum formula: FF - sum(cmd, data_len,
- * data...). They expect no reply and skip the P4.1 handshake. The other chip caches each frame's data and renders its
- * screens from that cache. link.c sends the battery frame automatically, plus anything queued with link_lcd_set().
+ * LCD frames: [50, cmd, data_len, data..., checksum] (same checksum: FF - sum(cmd, data_len, data...)). They expect no
+ * reply and skip the P4.1 handshake. The other chip caches each frame's data and renders its screens from it. link.c
+ * sends the battery frame automatically, plus anything queued via link_lcd_set() or link_lcd_screen().
  */
 
 #include "link.h"
@@ -66,6 +66,10 @@
 #define BATTERY_FULL 100
 #define BATTERY_USB 0x80
 
+/* Queue capacity for LCD_SCREEN frames so menu events arrive in order without being merged. */
+#define SCREEN_QUEUE 16
+_Static_assert((SCREEN_QUEUE & (SCREEN_QUEUE - 1)) == 0, "SCREEN_QUEUE: a power of 2");
+
 /* Initial lcd_value for all frames. Since 0xFF is outside every valid range, the first link_lcd_set() call always
  * queues the frame. */
 #define LCD_UNSET 0xFF
@@ -92,6 +96,9 @@ static __xdata uint16_t         lcd_time;
 static __xdata uint8_t          lcd_sent; /* 1 once the first LCD frame is sent */
 static __xdata uint8_t          lcd_pending;
 static __xdata uint8_t          lcd_value[LCD_COUNT];
+static __xdata uint8_t          screen_queue[SCREEN_QUEUE];
+static __xdata uint8_t          screen_head;
+static __xdata uint8_t          screen_count;
 static __xdata uint16_t         usb_time;
 static __xdata uint8_t          usb_samples;
 static __xdata uint8_t          usb_notify; /* 1 until the other chip answers C3 */
@@ -164,12 +171,20 @@ static void send_lcd(void) {
     while (!(lcd_pending & lcd_bit[frame])) {
         frame++;
     }
-    lcd_pending &= ~lcd_bit[frame];
+    if (frame == LCD_SCREEN) {
+        tx_buf[3]   = screen_queue[screen_head];
+        screen_head = (screen_head + 1) & (SCREEN_QUEUE - 1);
+        if (--screen_count == 0) {
+            lcd_pending &= ~lcd_bit[frame];
+        }
+    } else {
+        tx_buf[3] = lcd_value[frame];
+        lcd_pending &= ~lcd_bit[frame];
+    }
     len       = lcd_len[frame];
     tx_buf[0] = LCD_FRAME_START;
     tx_buf[1] = lcd_cmd[frame];
     tx_buf[2] = len;
-    tx_buf[3] = lcd_value[frame];
     for (i = 4; i < len + 3; i++) {
         tx_buf[i] = 0;
     }
@@ -182,6 +197,16 @@ void link_lcd_set(uint8_t frame, uint8_t value) {
         lcd_value[frame] = value;
         lcd_pending |= lcd_bit[frame];
     }
+}
+
+bool link_lcd_screen(uint8_t value, uint8_t reserve) {
+    if (screen_count + reserve >= SCREEN_QUEUE) {
+        return false;
+    }
+    screen_queue[(screen_head + screen_count) & (SCREEN_QUEUE - 1)] = value;
+    screen_count++;
+    lcd_pending |= lcd_bit[LCD_SCREEN];
+    return true;
 }
 
 /* Queues the battery frame even when the data has not changed, matching the stock firmware after each A0 reply and USB

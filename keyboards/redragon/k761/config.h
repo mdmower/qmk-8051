@@ -24,9 +24,9 @@
 #define LED_FX_ROWS 6
 #define LED_FX_SKIP_ENABLE
 /* EEPROM layout: LED_FX_SAVE_SIZE bytes of lighting settings (led_fx.h), followed by REDRAGON_KB_SETTINGS bytes for
- * roller mode (k761.c). */
-#define REDRAGON_KB_SETTINGS 1
-#define EECONFIG_KB_DATA_SIZE 7
+ * roller mode and time format (k761.c). */
+#define REDRAGON_KB_SETTINGS 2
+#define EECONFIG_KB_DATA_SIZE 8
 
 /* Roller (configured in keyboard.json): one step per detent, covering a full quadrature cycle on P0.6 and P0.7. QMK
  * treats P0.6 (pin_a) leading as clockwise, which matches the stock firmware's Volume Up direction. Waits 10 ms between

@@ -28,12 +28,20 @@ enum {
     LCD_STATUS,  /* 50 02: connection status */
     LCD_BATTERY, /* 50 04: battery level (set by link.c) */
     LCD_LOCKS,   /* 50 13: lock states */
-    LCD_SCREEN,  /* 50 15: screen selection */
+    LCD_SCREEN,  /* 50 15: screen selection and menu events (use link_lcd_screen()) */
     LCD_ROLLER,  /* 50 18: roller icon */
     LCD_COUNT
 };
-/* LCD_SCREEN payload value */
-#define LCD_SCREEN_HOME 0x00 /* home screen 1 */
+/* LCD_SCREEN payload values. The other chip handles date and time editing internally; any value outside 0xB0-0xBF exits
+ * the time-set screen without updating the clock. */
+#define LCD_SCREEN_HOME 0x00       /* home screen 1 */
+#define LCD_SCREEN_FORMAT_24H 0xC0 /* time-format screen with 24H selected (saved by the other chip) */
+#define LCD_SCREEN_FORMAT_12H 0xC1 /* time-format screen with 12H selected (saved by the other chip) */
+#define LCD_SCREEN_TIME_OPEN 0xB0  /* time-set screen at the first field, loaded with the clock's date and time */
+#define LCD_SCREEN_TIME_UP 0xB1    /* increment current field */
+#define LCD_SCREEN_TIME_DOWN 0xB2  /* decrement current field */
+#define LCD_SCREEN_TIME_SAVE 0xB3  /* save edited date and time to the clock */
+#define LCD_SCREEN_TIME_NEXT 0xB4  /* advance to next field: year, month, day, hour, minute, second */
 /* LCD_STATUS bitmask: wired, ORed with LCD_STATUS_MAC in MAC mode. */
 #define LCD_STATUS_WIRED 0x01
 #define LCD_STATUS_MAC 0x80
@@ -50,8 +58,11 @@ void link_init(void);
 /* Main-loop link driver: sends queued frames, polls F1 every LINK_POLL_MS and A0 every 10 s, and processes replies.
  * Also sends C3 and updates the LCD battery frame on USB power changes. */
 void link_task(void);
-/* Sets an LCD frame's data byte and queues the frame if the value changed. */
+/* Sets an LCD frame's data byte and queues the frame if the value changed. Use link_lcd_screen() for LCD_SCREEN. */
 void link_lcd_set(uint8_t frame, uint8_t value);
+/* Queues an LCD_SCREEN frame if more than reserve queue slots are free, returning true if queued. Frames are sent in
+ * order without deduplicating repeated values. */
+bool link_lcd_screen(uint8_t value, uint8_t reserve);
 /* Called by link_task() with byte 4 of each F1 reply where byte 1 is F1 and byte 3 is not AA (the replies the stock
  * firmware treats as switch positions). Defined in k761.c. */
 void link_switches_received(uint8_t switches);

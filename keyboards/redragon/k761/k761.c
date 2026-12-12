@@ -5,9 +5,11 @@
 #include "link.h"
 
 /* Saved in EEPROM alongside lighting settings:
- *   [0] roller mode (0 = volume, 1 = key LED brightness) */
+ *   [0] roller mode (0 = volume, 1 = key LED brightness)
+ *   [1] last time format set under QMK (0 = 24h, 1 = 12h; the other chip stores its own copy in flash) */
 __xdata uint8_t redragon_kb_settings[REDRAGON_KB_SETTINGS];
 #define roller_light redragon_kb_settings[0]
+#define time_format redragon_kb_settings[1]
 
 /* Ensure the LED driver never drives pins used by the other chip, roller, USB power, or LED supply: P0.5-P0.7, P4.1,
  * P4.3, P4.7, P5.5, P5.6, and P7.5-P7.7. */
@@ -73,7 +75,7 @@ void keyboard_post_init_kb(void) {
     redragon_init();
     link_init();
     link_lcd_set(LCD_STATUS, LCD_STATUS_WIRED);
-    link_lcd_set(LCD_SCREEN, LCD_SCREEN_HOME);
+    link_lcd_screen(LCD_SCREEN_HOME, 0);
     keyboard_post_init_user();
 }
 
@@ -89,8 +91,84 @@ static bool          alt_tab_held;
 static layer_state_t alt_tab_layers;
 static uint16_t      alt_tab_time;
 
-/* On release, always unregister volume or Mute for roller keycodes regardless of mode, so switching modes mid-press
- * cannot leave a key stuck on the host. */
+/*
+ * Date and time setup using the other chip's LCD menus. Holding the roller button for SETUP_HOLD_MS opens the
+ * time-format screen with the saved format; each roller step toggles between 12H and 24H. Pressing the button advances
+ * to the time-set screen, where roller steps adjust the current field and presses move to the next. Pressing on the
+ * last field updates the clock and returns to the home screen. After SETUP_TIMEOUT_MS with no roller input, QMK exits
+ * setup by sending the home screen frame without updating the clock. While setup is active, the roller sends nothing to
+ * the host.
+ *
+ * The other chip saves the time format on every format frame and cannot report its current setting. QMK saves its own
+ * copy when leaving the format screen so the next session starts with the other chip's current format.
+ */
+#define SETUP_HOLD_MS 2000
+#define SETUP_TIMEOUT_MS 30000
+#define SETUP_FIELDS 6
+/* Queue slots reserved for button presses and the home screen frame when queuing a roller step. */
+#define SETUP_STEP_RESERVE 4
+enum { SETUP_OFF, SETUP_FORMAT, SETUP_TIME };
+static __xdata uint8_t  setup_state;
+static __xdata uint8_t  setup_field;
+static __xdata uint8_t  setup_format; /* time_format when setup opened */
+static __xdata uint8_t  roller_held;  /* roller button held outside setup; cleared on release or when setup opens */
+static __xdata uint16_t setup_time;   /* timestamp of roller press outside setup, or last roller input during setup */
+
+static void setup_format_end(void) {
+    if (time_format != setup_format) {
+        redragon_save_settings();
+    }
+}
+
+static void setup_end(void) {
+    if (setup_state == SETUP_FORMAT) {
+        setup_format_end();
+    }
+    link_lcd_screen(LCD_SCREEN_HOME, 0);
+    setup_state = SETUP_OFF;
+}
+
+static void setup_press(void) {
+    setup_time = timer_read();
+    if (setup_state == SETUP_FORMAT) {
+        setup_format_end();
+        setup_state = SETUP_TIME;
+        setup_field = 0;
+        link_lcd_screen(LCD_SCREEN_TIME_OPEN, 0);
+    } else if (++setup_field < SETUP_FIELDS) {
+        link_lcd_screen(LCD_SCREEN_TIME_NEXT, 0);
+    } else {
+        link_lcd_screen(LCD_SCREEN_TIME_SAVE, 0);
+        setup_end();
+    }
+}
+
+/* Only update time_format when its frame is actually queued, so it stays in sync with the screen. */
+static void setup_step(uint16_t keycode) {
+    setup_time = timer_read();
+    if (setup_state == SETUP_FORMAT) {
+        if (link_lcd_screen(time_format ? LCD_SCREEN_FORMAT_24H : LCD_SCREEN_FORMAT_12H, SETUP_STEP_RESERVE)) {
+            time_format = !time_format;
+        }
+    } else {
+        link_lcd_screen(keycode == K761_RLUP ? LCD_SCREEN_TIME_UP : LCD_SCREEN_TIME_DOWN, SETUP_STEP_RESERVE);
+    }
+}
+
+static void setup_task(void) {
+    if (roller_held && timer_elapsed(setup_time) >= SETUP_HOLD_MS) {
+        roller_held  = 0;
+        setup_state  = SETUP_FORMAT;
+        setup_format = time_format;
+        setup_time   = timer_read();
+        link_lcd_screen(time_format ? LCD_SCREEN_FORMAT_12H : LCD_SCREEN_FORMAT_24H, 0);
+    } else if (setup_state != SETUP_OFF && timer_elapsed(setup_time) >= SETUP_TIMEOUT_MS) {
+        setup_end();
+    }
+}
+
+/* On release, roller step keycodes always unregister volume regardless of mode, so switching modes or entering setup
+ * while a key is held cannot leave a key stuck on the host. */
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     if (!process_record_user(keycode, record) || !redragon_process_record(keycode, record)) {
         return false;
@@ -120,6 +198,8 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         case K761_RLUP:
             if (!record->event.pressed) {
                 unregister_code(keycode == K761_RLDN ? KC_VOLD : KC_VOLU);
+            } else if (setup_state != SETUP_OFF) {
+                setup_step(keycode);
             } else if (roller_light) {
                 led_fx_adjust(LED_FX_VAL, keycode == K761_RLDN);
                 redragon_save_settings();
@@ -127,14 +207,24 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
                 register_code(keycode == K761_RLDN ? KC_VOLD : KC_VOLU);
             }
             return false;
+        /* A short press triggers on release, matching the stock firmware. Releasing the hold that opened setup is
+         * ignored, and presses during setup trigger immediately. */
         case K761_RLPR:
-            if (!record->event.pressed) {
-                unregister_code(KC_MUTE);
-            } else if (roller_light) {
-                led_fx_adjust(LED_FX_ON, false);
-                redragon_save_settings();
-            } else {
-                register_code(KC_MUTE);
+            if (setup_state != SETUP_OFF) {
+                if (record->event.pressed) {
+                    setup_press();
+                }
+            } else if (record->event.pressed) {
+                roller_held = 1;
+                setup_time  = timer_read();
+            } else if (roller_held) {
+                roller_held = 0;
+                if (roller_light) {
+                    led_fx_adjust(LED_FX_ON, false);
+                    redragon_save_settings();
+                } else {
+                    tap_code(KC_MUTE);
+                }
             }
             return false;
         case K761_VCMD:
@@ -199,6 +289,7 @@ void housekeeping_task_kb(void) {
         alt_tab_active = false;
     }
     redragon_task();
+    setup_task();
     /* MAC mode clears Win Lock in link_switches_received(), so the Win Lock bit is set only in WIN mode, matching the
      * stock firmware. */
     link_lcd_set(LCD_LOCKS, (host_keyboard_leds() & 0x07) | (keymap_config.no_gui ? LCD_LOCKS_WIN_LOCK : 0));
