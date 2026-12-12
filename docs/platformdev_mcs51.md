@@ -37,8 +37,8 @@ QMK's makefiles invoke `$(CC)` using GCC command-line flags. On the `mcs51` plat
 The compiler driver also performs three steps that SDCC does not provide natively:
 
 - **Weak symbol resolution:** QMK relies heavily on `__attribute__((weak))` functions for user and keyboard overrides, which SDCC does not support. During compilation, the driver parses each preprocessed source file with `clang` (blanking out SDCC `__asm ... __endasm;` blocks) to record weak definitions. At link time, when both strong and weak definitions of a symbol exist, the driver strips the weak definitions before invoking SDCC's linker. Any translation unit containing weak definitions is compiled with `--nopurity` so SDCC does not inline or elide calls to empty default hooks within the same file.
-- **Dead function elimination:** Unlike GCC's `--gc-sections`, SDCC's linker includes every function from every linked object file—including unused `static inline` functions emitted from headers into each translation unit. Before linking, the driver builds a call/reference graph from the `.rel` and `.asm` files and strips unreachable functions, logging the removed symbols to `.build/<target>.dce.txt`.
-- **Code placement around reserved flash ranges:** When `--codeseg-per-object` is enabled in `CFLAGS` (as on the SH68F90A), each object file is placed in its own code segment (`CSEG_<object>`). By default, when SDCC's linker encounters a fixed-address segment (`flash_reserved.c`), any segment that would overlap the fixed range is placed at the first free address after it, leaving the space before the fixed range unused. To avoid wasting flash, the driver performs a two-pass link: the first pass discovers where the fixed segments end, and the second pass reorders object files to pack the largest fitting code segments into each gap (placing any object larger than the space between two fixed segments after the last one).
+- **Dead function elimination:** SDCC's linker doesn't strip unused functions the way GCC does with `--gc-sections`. All functions from linked object files end up in the image, including unused `static inline` functions that SDCC emits from headers into each translation unit. Before linking, the driver builds a call and reference graph from the `.asm` files, drops unreachable functions, and logs the removed symbols to `.build/<target>.dce.txt`.
+- **Code placement around reserved flash ranges:** When `--codeseg-per-object` is enabled in `CFLAGS` (as on the SH68F90A), each object file gets its own code segment (`CSEG_<object>`). By default, when SDCC's linker hits a fixed-address segment (from `flash_reserved.c`), any segment that would overlap it gets bumped to the first free address after the fixed range, leaving the space before it unused. To avoid wasting flash, the driver links in two passes. The first pass finds the end of the segments placed before the object files (startup code, constants, and initializers). The second pass then reorders the object files to pack the largest fitting code segments into each gap, putting any object too large to fit between fixed segments after the last one.
 
 ### Build Options (`rules.mk`)
 
@@ -81,7 +81,7 @@ In SDCC's large memory model, functions are **non-reentrant by default**: local 
 | Memory Region | CH555                                                                                                                               | SH68F90A                                                                                                         |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | **xRAM**      | `0x0100–0x0FFF`: general variables<br>`0x1000–0x13FF`: USB DMA buffers<br>`0x1400–0x1FFF`: fixed buffers (LED DMA, EEPROM RAM copy) | `0x0000–0x0FFF`: general variables and active 512-byte EEPROM sector buffer<br>`0x1100–0x11FF`: USB endpoint RAM |
-| **xSFRs**     | N/A                                                                                                                                 | `0xFF80–0xFFFF`: PWM bank 0–3 registers (accessed via `MOVX`)                                                    |
+| **xSFRs**     | `0x2100–0x22FF`: LED controller, port, and analog registers                                                                         | `0xFF80–0xFFFF`: PWM registers for banks 0–3 (accessed via `MOVX`)                                               |
 | **Direct RAM**| `0x08–0x7F` (internal RAM shared by compiler spill slots, `bit` variables, and the hardware stack)                                  | `0x08–0x7F` (internal RAM shared by compiler spill slots, `bit` variables, and the hardware stack)               |
 
 Direct internal RAM (`0x08–0x7F`) is the tightest resource on the 8051. SDCC places register spill locations in direct RAM, and whatever remains above the spills and `bit` variables becomes the call stack. Avoid placing variables in `__data` / `__idata` unless required for timing-critical inner loops. If a build overflows direct RAM or leaves insufficient stack space (reported in `.build/<target>.mem` and printed at the end of `qmk compile`), add the heaviest translation units to `MCS51_FEWER_SPILLS_SRC` in `rules.mk` (`platform.mk` does this automatically for several core files when `VIA_ENABLE = yes`).
@@ -123,17 +123,12 @@ When QMK core code requires changes to compile cleanly under SDCC:
 
 ### SDCC Bug Reports and Feature Requests
 
-The following upstream SDCC tickets are worked around in this repository (either in `sdcc_cc.py` or under `#ifdef __SDCC`):
+These SDCC limitations have upstream tickets; this repository works around them in `sdcc_cc.py` or under `#ifdef __SDCC`:
 
+- [Feature Request 342: option to omit the initialization of static variables that are zero](https://sourceforge.net/p/sdcc/feature-requests/342/)
 - [Feature Request 595: Weak linkage](https://sourceforge.net/p/sdcc/feature-requests/595/)
 - [Feature Request 1038: Compile case ranges as ranges instead of one case per value](https://sourceforge.net/p/sdcc/feature-requests/1038/)
 - [Bug 1900: calling inline function](https://sourceforge.net/p/sdcc/bugs/1900/)
-- [Bug 3886: Compiler don't create constant for compound literal](https://sourceforge.net/p/sdcc/bugs/3886/) (fixed after 4.6.0 in r16747)
-- [Bug 3979: error 147: excess elements in struct initializer](https://sourceforge.net/p/sdcc/bugs/3979/) (designated initializers into an anonymous struct: [comment 5099](https://sourceforge.net/p/sdcc/bugs/3979/#5099))
-- [Bug 4044: Initializer loses const qualifier](https://sourceforge.net/p/sdcc/bugs/4044/) (fixed after 4.6.0 in r16763)
-- [Bug 4157: Struct returned from a function call is not copied to the caller](https://sourceforge.net/p/sdcc/bugs/4157/)
-- [Bug 4158: mcs51: second return of the same struct variable gives wrong values (large model)](https://sourceforge.net/p/sdcc/bugs/4158/)
-- [Bug 4159: Repeated typedef of a struct or union tag gives error 141](https://sourceforge.net/p/sdcc/bugs/4159/)
 
 ## Platform Architecture and Source Layout
 
@@ -146,7 +141,7 @@ Code shared across all 8051 targets lives in `platforms/mcs51/`, while vendor-sp
 | `platforms/mcs51/vendors/SINOWEALTH/` | SH68F90A vendor support: `SH68F90.mk`, `sh68f90a.h` register definitions, `mcs51_mcu.h`, `_pin_defs.h`, GPIO, clock/delay, chip ID, reset.  |
 | `platforms/mcs51/drivers/eeprom/`     | Two-slot code-flash EEPROM drivers (`eeprom_ch555_code_flash.c` and `eeprom_sh68f90_code_flash.c`).                                         |
 | `platforms/mcs51/bootloaders/`        | `bootloader_jump()` implementations for each supported bootloader.                                                                          |
-| `lib/ch555/`                          | WCH CH555 register headers and vendor helper routines (clock, delays, UART).                                                                |
+| `lib/ch555/`                          | WCH CH555 register headers and vendor helper functions (clock, UART).                                                                       |
 | `tmk_core/protocol/ch555/`            | USB device stack for the CH555 USB controller.                                                                                              |
 | `tmk_core/protocol/sh68f90/`          | USB device stack for the SH68F90A USB controller.                                                                                           |
 
