@@ -292,6 +292,16 @@
       "name": "Key LED brightness down",
       "title": "Key LED brightness down (Shift: up)",
       "shortName": "KVDn"
+    },
+    {
+      "name": "Key LED speed down",
+      "title": "Key LED effect speed down (Shift: up)",
+      "shortName": "KSDn"
+    },
+    {
+      "name": "Key LEDs on/off, Ctrl: clear",
+      "title": "Key LEDs on/off (with Ctrl: clear the settings and restart)",
+      "shortName": "KTgC"
     }
   ]
 }
