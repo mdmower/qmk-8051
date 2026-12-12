@@ -107,6 +107,28 @@ static __xdata uint8_t  link_key;
 static __xdata uint16_t link_key_time;
 static __xdata uint8_t  link_key_paired;
 
+/*
+ * Low-battery handling in 2.4G/BT modes on battery (using K686 thresholds, updated on each new A0 reading):
+ * - Below BATTERY_LOW: sets battery_low, turning off key lighting. Each key press then blinks the M LED red for
+ *   BLINK_PHASES phases of BLINK_TICKS ticks, starting lit.
+ * - CRITICAL_READINGS consecutive readings below LINK_BATTERY_CRITICAL (about 2 s) set k761_battery_critical and turn
+ *   off all LEDs (LED_PWM_LIT in config.h).
+ * - Recovery: a reading above BATTERY_RECOVERED, USB power, or switching to OFF clears both flags.
+ */
+#define BATTERY_LOW 30
+#define BATTERY_RECOVERED 40
+#define CRITICAL_READINGS 5
+#define BLINK_PHASES 10
+#define BLINK_TICKS 8
+static __xdata uint8_t battery_seen;
+static __xdata uint8_t battery_low;
+static __xdata uint8_t critical_count;
+__xdata uint8_t        k761_battery_critical;
+static __xdata uint8_t blink_phases;
+static __xdata uint8_t blink_ticks;
+/* K761_BATT is held */
+static __xdata uint8_t battery_key;
+
 /* Release held keys through the outgoing mode's driver; in 2.4G/BT modes, link.c drains those releases before sending
  * B4. Switching to wired restarts the USB device if stopped; switching to 2.4G/BT stops it on the B4 reply
  * (link_radio_connecting()), matching stock. */
@@ -240,6 +262,10 @@ static void setup_task(void) {
 /* On release, roller step keycodes always unregister volume regardless of mode, so switching modes or entering setup
  * while a key is held cannot leave a key stuck on the host. */
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    if (record->event.pressed && battery_low) {
+        blink_phases = BLINK_PHASES;
+        blink_ticks  = 0;
+    }
     if (!process_record_user(keycode, record) || !redragon_process_record(keycode, record)) {
         return false;
     }
@@ -320,6 +346,9 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
             }
             return false;
         }
+        case K761_BATT:
+            battery_key = record->event.pressed;
+            return false;
     }
     return true;
 }
@@ -386,9 +415,9 @@ bool led_update_kb(led_t led_state) {
  * M LED at matrix (16, 3), updated every TICK_MS (stock 0x06FB). Color bitmask: 1 = red, 2 = green, 4 = blue, each
  * driven at INDICATOR_VAL.
  * - On USB power (all modes): red while charging, green when full (F1 reply byte 3, bit 0).
- * - In 2.4G/BT mode, the mode color (2.4G = R+G, BT1 = B, BT2 = G+B, BT3 = R+B) blinks with an 8-tick half-period while
- *   pairing and a 25-tick half-period while connecting, overriding charge colors. Once connected, the mode color stays
- *   solid on battery, while USB power shows the charge colors.
+ * - In 2.4G/BT modes: mode color (2.4G = R+G, BT1 = B, BT2 = G+B, BT3 = R+B) blinks with a half-period of 8 ticks while
+ *   pairing and 25 ticks while connecting, overriding the charge colors. Once connected, it stays steady on battery
+ *   (except during the low-battery blink), while USB power shows the charge colors.
  */
 #define M_LED_SLOT (16 * LED_FX_ROWS + 3)
 #define TICK_MS 20
@@ -403,9 +432,19 @@ static __xdata uint8_t      link_blink_on;
 static void m_led_task(void) {
     uint8_t c    = 0;
     uint8_t half = link_state == LINK_PAIRING ? 8 : link_state == LINK_CONNECTING ? 25 : 0;
+    uint8_t low  = 0;
 
     if (link_usb_power == 1) {
         c = link_charge == LINK_CHARGE_UNKNOWN ? (m_led == 0xFF ? 0 : m_led) : (link_charge & 1) ? GREEN : RED;
+    } else if (blink_phases) {
+        low = 1;
+        if (!(blink_phases & 1)) {
+            c = RED;
+        }
+        if (++blink_ticks >= BLINK_TICKS) {
+            blink_ticks = 0;
+            blink_phases--;
+        }
     }
     if (k761_mode == MODE_24G || k761_mode == MODE_BT) {
         if (half) {
@@ -414,7 +453,7 @@ static void m_led_task(void) {
                 link_blink_on    = !link_blink_on;
             }
             c = link_blink_on ? mode_colors[k761_mode == MODE_BT ? bt_channel : 0] : 0;
-        } else if (link_state == LINK_CONNECTED && link_usb_power == 0) {
+        } else if (link_state == LINK_CONNECTED && link_usb_power == 0 && !low) {
             c = mode_colors[k761_mode == MODE_BT ? bt_channel : 0];
         }
     }
@@ -422,6 +461,90 @@ static void m_led_task(void) {
         m_led = c;
         led_fx_set_color(M_LED_SLOT, c & 1 ? INDICATOR_VAL : 0, c & 2 ? INDICATOR_VAL : 0, c & 4 ? INDICATOR_VAL : 0);
     }
+}
+
+/* Updates battery state on each new A0 reading (link_battery_count). */
+static void battery_task(void) {
+    uint8_t p = link_battery;
+
+    if (link_usb_power != 0 || k761_mode < MODE_24G) {
+        battery_low           = 0;
+        critical_count        = 0;
+        k761_battery_critical = 0;
+        blink_phases          = 0;
+        battery_seen          = link_battery_count;
+        return;
+    }
+    if (battery_seen == link_battery_count) {
+        return;
+    }
+    battery_seen = link_battery_count;
+    if (p < BATTERY_LOW) {
+        battery_low = 1;
+    } else if (p > BATTERY_RECOVERED) {
+        battery_low           = 0;
+        k761_battery_critical = 0;
+    }
+    if (p >= LINK_BATTERY_CRITICAL) {
+        critical_count = 0;
+    } else if (critical_count < CRITICAL_READINGS && ++critical_count == CRITICAL_READINGS) {
+        k761_battery_critical = 1;
+    }
+}
+
+/*
+ * Key lighting overrides:
+ * - Holding K761_BATT in 2.4G or BT mode displays the battery percentage on the number row, with all other keys off.
+ *   The 11 keys (Grave, 1-9, 0; matrix rows 0-10, col 1) represent 0-100% in 10% steps. Keys at or below the current
+ *   level are fully lit, and the next key shows the remainder in tenths (e.g., at 87%, Grave through 8 are fully lit
+ *   and 9 is at 7/10 brightness). Colors fade from red at Grave to green at 0. percent_val[f] maps tenths of brightness
+ *   (0-10) to perceptually linear PWM values (CIE 1931 lightness).
+ * - At low battery, all keys are off unless K761_BATT is held.
+ */
+#define NUMBER_ROW 1
+#define NUMBER_KEYS 11
+#define NO_PERCENT 0xFF
+static __code const uint8_t key_red[NUMBER_KEYS]   = {255, 255, 255, 255, 255, 255, 207, 151, 103, 47, 0};
+static __code const uint8_t key_green[NUMBER_KEYS] = {0, 48, 104, 152, 208, 255, 255, 255, 255, 255, 255};
+static __code const uint8_t percent_val[11]        = {0, 3, 8, 16, 29, 47, 72, 104, 145, 195, 255};
+/* Approximates a * b / 255 (exact at b = 0 and b = 255; up to 1 too high in between). */
+#define SCALE8(a, b) ((uint8_t)(((uint16_t)(a) * (b) + (a)) >> 8))
+static __xdata uint8_t display_percent = NO_PERCENT;
+static __xdata uint8_t light_off;
+
+static void display_task(void) {
+    uint8_t p = NO_PERCENT;
+
+    if (battery_key && k761_mode >= MODE_24G) {
+        p = link_battery;
+    }
+    if (p != display_percent || battery_low != light_off) {
+        display_percent = p;
+        light_off       = battery_low;
+        led_fx_refresh();
+    }
+}
+
+void led_fx_color(uint8_t slot, __data uint8_t *rgb) {
+    uint8_t k, f, t, v;
+
+    if (display_percent != NO_PERCENT) {
+        k = slot / LED_FX_ROWS;
+        if (slot - k * LED_FX_ROWS == NUMBER_ROW && k < NUMBER_KEYS) {
+            t      = display_percent + 10;
+            f      = t > k * 10 ? t - k * 10 : 0;
+            v      = percent_val[f > 10 ? 10 : f];
+            rgb[0] = SCALE8(key_red[k], v);
+            rgb[1] = SCALE8(key_green[k], v);
+            rgb[2] = 0;
+            return;
+        }
+    } else if (!light_off) {
+        return;
+    }
+    rgb[0] = 0;
+    rgb[1] = 0;
+    rgb[2] = 0;
 }
 
 /* Build the LCD status byte (stock 0x006E): 01 for wired; for 2.4G/BT, 02 + link state (04 pairing, 08 connecting, 0C
@@ -470,7 +593,9 @@ void housekeeping_task_kb(void) {
     link_task();
     if (timer_elapsed(tick_time) >= TICK_MS) {
         tick_time = timer_read();
+        battery_task();
         m_led_task();
+        display_task();
     }
 }
 

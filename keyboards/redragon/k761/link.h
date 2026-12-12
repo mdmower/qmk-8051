@@ -40,8 +40,12 @@ extern __xdata uint8_t link_state;
 extern __xdata uint8_t link_host_leds;
 /* Debounced P4.3 level (USB power); LINK_USB_POWER_UNKNOWN until first sampled. */
 extern __xdata uint8_t link_usb_power;
-/* Battery percentage from the last A0 reply (starts at 99). */
+/* Battery percentage from the last A0 reply (starts at 99), and wrapping count of A0 replies received. */
 extern __xdata uint8_t link_battery;
+extern __xdata uint8_t link_battery_count;
+/* LINK_BATTERY_CRITICAL: battery percentage threshold. Several consecutive readings below this mark the battery
+ * critical (k761.c). On battery, link.c polls A0 every LINK_BATTERY_CRITICAL_MS while readings stay below it. */
+#define LINK_BATTERY_CRITICAL 10
 /* Byte 3 of the last switch-bearing F1 reply: bit 0 is 0 while charging, 1 when full (stock 0x8E39).
  * LINK_CHARGE_UNKNOWN until first received. */
 extern __xdata uint8_t link_charge;

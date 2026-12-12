@@ -21,6 +21,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      * - Fn+roller press: toggle roller between volume and key LED brightness
      * - Fn+Ctrl+Backspace: clear saved settings and reboot
      * - Fn+1-Fn+3: connect/pair BT1-BT3; Fn+4: connect/pair 2.4G (see k761.h)
+     * - Fn+App: show battery level
      * - Lighting (hold Shift to reverse): Ins = mode, Home = hue, PgUp = saturation, Del = brightness, End = speed,
      *   PgDn = on/off */
     [1] = LAYOUT_fullsize_ansi(
@@ -29,7 +30,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, RD_KVAL, RD_KSPD, RD_KTOG, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
-        _______, GU_TOGG, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______
+        _______, GU_TOGG, _______, _______, _______, _______, K761_BATT, _______, _______, _______, _______, _______, _______
     ),
     /* MAC base layer (matches the stock firmware's MAC tables): F1-F12 send screen brightness down/up, Ctrl+Up, Voice
      * Command, F11, GUI+Space, media keys, and volume. Left Win, Left Alt, Right Alt, and Right Ctrl send Left Alt,
@@ -49,7 +50,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, RD_KVAL, RD_KSPD, RD_KTOG, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______
+        _______, _______, _______, _______, _______, _______, K761_BATT, _______, _______, _______, _______, _______, _______
     ),
 };
 

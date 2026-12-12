@@ -27,13 +27,18 @@
  * roller mode, time format, and BT channel (k761.c). */
 #define REDRAGON_KB_SETTINGS 3
 #define EECONFIG_KB_DATA_SIZE 9
-/* LEDs are lit when USB is configured and not suspended, or in 2.4G/BT mode (link_mode > 0x01; 0x01 is LINK_MODE_WIRED
- * in link.h). The USB device is stopped in 2.4G/BT mode, and at startup until the switch position is known. Keeping
- * LEDs off at startup prevents them from flashing on and off before the host configures USB. */
+/* Enables led_fx_color() in k761.c to override key colors for the battery level display (K761_BATT) and turn off key
+ * lighting at low battery. */
+#define LED_FX_COLOR_HOOK
+/* LEDs are lit when USB is configured and not suspended, or in 2.4G/BT mode (link_mode > 0x01, where 0x01 is
+ * LINK_MODE_WIRED in link.h) unless the battery is critical (k761.c). The USB device is stopped in 2.4G/BT mode, and
+ * also at startup until the switch position is known. Keeping LEDs off during startup prevents them from flashing on
+ * and back off before the host configures USB. */
 #ifndef __ASSEMBLER__
 extern __xdata unsigned char link_mode;
+extern __xdata unsigned char k761_battery_critical;
 #endif
-#define LED_PWM_LIT ((usb_configured && !usb_suspended) || link_mode > 0x01)
+#define LED_PWM_LIT ((usb_configured && !usb_suspended) || (link_mode > 0x01 && !k761_battery_critical))
 
 /* Roller (configured in keyboard.json): one step per detent, covering a full quadrature cycle on P0.6 and P0.7. QMK
  * treats P0.6 (pin_a) leading as clockwise, which matches the stock firmware's Volume Up direction. Waits 10 ms between

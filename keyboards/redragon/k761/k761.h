@@ -14,6 +14,7 @@
  *   K761_VCMD             Voice Command consumer usage (0xCF) for F4 on the MAC base layer (no built-in QMK keycode)
  *   K761_BT1-K761_BT3     in BT mode: tap (< 3 s) to connect on BT1-BT3, hold 3 s to pair
  *   K761_24G              in 2.4G mode: tap (< 3 s) to connect, hold 3 s to pair a receiver
+ *   K761_BATT             in 2.4G/BT modes: hold to show battery level on the number row
  */
 enum k761_keycodes {
     K761_ATAB = RD_KB_SAFE_RANGE,
@@ -26,4 +27,5 @@ enum k761_keycodes {
     K761_BT2,
     K761_BT3,
     K761_24G,
+    K761_BATT,
 };

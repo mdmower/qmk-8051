@@ -40,10 +40,12 @@
 #define LINK_REPLY_TIMEOUT_MS 600
 #define LINK_SHORT_TIMEOUT_MS 30
 #define LINK_B5_TIMEOUT_MS 1000
-/* Stock firmware sends A0 3 s after any USB power level change (including startup), then every 10 s. We measure the 10
- * s interval from send rather than reply. */
+/* Stock firmware sends A0 3 s after any USB power level change (including at startup), then every 10 s. Here, the
+ * 10 s interval is measured from send rather than reply. On battery, a reading below LINK_BATTERY_CRITICAL shortens the
+ * next A0 delay to 400 ms after the reply (stock only does this at 0%). */
 #define LINK_BATTERY_FIRST_MS 3000
 #define LINK_BATTERY_MS 10000
+#define LINK_BATTERY_CRITICAL_MS 400
 /* Stock firmware holds off LCD frames for 400 ms after startup and blocks 5A frames while any LCD frame is pending in
  * that window. After each LCD frame, it waits two 20 ms ticks (20-40 ms) before sending anything else; we wait a flat
  * 40 ms. A2 frames bypass this delay. */
@@ -146,6 +148,7 @@ __xdata uint8_t link_state;
 __xdata uint8_t link_host_leds;
 __xdata uint8_t link_usb_power;
 __xdata uint8_t link_battery;
+__xdata uint8_t link_battery_count;
 __xdata uint8_t link_charge;
 
 static __xdata uint8_t          tx_buf[TX_MAX];
@@ -781,7 +784,11 @@ void link_task(void) {
                     /* Reply byte 2 is the battery percentage (stock firmware 0x3336). A value above 100 would
                      * select a full-screen image on the other chip. */
                     link_battery = rx_buf[2] > BATTERY_FULL ? BATTERY_FULL : rx_buf[2];
+                    link_battery_count++;
                     battery_update();
+                    if (link_battery < LINK_BATTERY_CRITICAL && link_usb_power == 0) {
+                        battery_time = timer_read() - (LINK_BATTERY_MS - LINK_BATTERY_CRITICAL_MS);
+                    }
                 }
             } else if (request != CMD_B6) {
                 radio_reply(ok);
