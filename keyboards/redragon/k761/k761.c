@@ -4,6 +4,9 @@
 #include "led_pwm.h"
 #include "link.h"
 #include "usb_device.h"
+#ifdef EEPROM_SH68F90_CODE_FLASH
+#    include "eeprom_sh68f90_code_flash.h"
+#endif
 
 /* Saved in EEPROM alongside lighting settings:
  *   [0] roller mode (0 = volume, 1 = key LED brightness)
@@ -98,6 +101,17 @@ static host_driver_t *k761_usb_driver;
  * known). */
 static __xdata uint8_t usb_stopped;
 
+/* Idle sleep in 2.4G/BT modes on battery. The board sleeps once K761_IDLE_SLEEP_MS has elapsed since both the last
+ * key/roller event and the last idle_time reset (mode change, USB power change, or wake from sleep). Override
+ * K761_IDLE_SLEEP_MS or define K761_IDLE_SLEEP_USB (to allow sleep on USB power) in a keymap's config.h. At critical
+ * battery, the board sleeps immediately and goes back to sleep CRITICAL_AWAKE_MS after each wake, matching the K686. */
+#ifndef K761_IDLE_SLEEP_MS
+#    define K761_IDLE_SLEEP_MS 180000
+#endif
+static uint32_t idle_time;
+#define CRITICAL_AWAKE_MS 1600
+static uint32_t wake_time;
+
 /* Active channel key state: which key is held (1-3 for Fn+1-Fn+3 in BT mode, LINK_KEY_24G for Fn+4 in 2.4G mode, 0 if
  * none), press timestamp, and whether pairing has started. Matching stock, releasing before PAIR_HOLD_MS connects and
  * holding for PAIR_HOLD_MS starts pairing. */
@@ -111,8 +125,8 @@ static __xdata uint8_t  link_key_paired;
  * Low-battery handling in 2.4G/BT modes on battery (using K686 thresholds, updated on each new A0 reading):
  * - Below BATTERY_LOW: sets battery_low, turning off key lighting. Each key press then blinks the M LED red for
  *   BLINK_PHASES phases of BLINK_TICKS ticks, starting lit.
- * - CRITICAL_READINGS consecutive readings below LINK_BATTERY_CRITICAL (about 2 s) set k761_battery_critical and turn
- *   off all LEDs (LED_PWM_LIT in config.h).
+ * - CRITICAL_READINGS consecutive readings below LINK_BATTERY_CRITICAL (about 2 s): sets k761_battery_critical, turning
+ *   off all LEDs (LED_PWM_LIT in config.h) and putting the board to sleep (idle_task()).
  * - Recovery: a reading above BATTERY_RECOVERED, USB power, or switching to OFF clears both flags.
  */
 #define BATTERY_LOW 30
@@ -134,7 +148,8 @@ static __xdata uint8_t battery_key;
  * (link_radio_connecting()), matching stock. */
 static void set_mode(uint8_t mode) {
     clear_keyboard();
-    link_key = 0;
+    link_key  = 0;
+    idle_time = timer_read32();
     if (mode == MODE_WIRED) {
         host_set_driver(k761_usb_driver);
         if (usb_stopped) {
@@ -547,6 +562,98 @@ void led_fx_color(uint8_t slot, __data uint8_t *rgb) {
     rgb[2] = 0;
 }
 
+/* Idle sleep matching the stock sequence (0x6D0C), without the 1 s LED fade or F0 frames. Run the USB suspend sequence
+ * (P7.5 low, drain key releases, P4.7 low, B6), then disable LEDs and key scan (all strobes low), configure link pins
+ * for suspend, remove roller input pull-ups, drive USB pins low, and enter power-down with the PLL and USB regulator
+ * (REGCON) off. INT4 wakes the MCU on either edge of key inputs or P4.3 (USB power), matching stock; the roller does
+ * not wake it. On wake, restart the link via link_resume(). */
+#define IT4_BOTH 0xC0
+#define INT43 0x08
+#define ROLLER_PULLUPS 0xC0
+#define USB_PINS 0x03
+
+static void idle_sleep(void) {
+    uint8_t ien0, ien1, p0pcr, regcon, usb;
+
+    usb = link_usb_power;
+    clear_keyboard();
+    gpio_write_pin_low(PORT7_5);
+    link_suspend_begin();
+    gpio_write_pin_low(PORT4_7);
+    link_suspend();
+    EA   = 0;
+    ien0 = IEN0;
+    ien1 = IEN1;
+    IEN0 = 0;
+    IEN1 = 0;
+    led_pwm_sleep(true);
+    EX4 = 0;
+    EXF0 |= IT4_BOTH;
+    IENC |= INT43;
+    EXF1 = 0;
+    EX4  = 1;
+    link_sleep();
+    p0pcr = P0PCR;
+    P0PCR = p0pcr & (uint8_t)~ROLLER_PULLUPS;
+    P0 &= (uint8_t)~USB_PINS;
+    P0CR |= USB_PINS;
+    regcon = REGCON;
+    mcs51_clock_stop();
+    REGCON = 0;
+    (void)RSTSTAT;
+    /* INT4 misses any P4.3 transition that happened before it was enabled. */
+    if (P4_3 == usb) {
+        MCS51_POWER_DOWN();
+        EA = 0;
+    }
+    REGCON = regcon;
+    mcs51_clock_restart();
+    (void)RSTSTAT;
+    P0CR &= (uint8_t)~USB_PINS;
+    P0PCR = p0pcr;
+    link_wake();
+    led_pwm_wake();
+    gpio_write_pin_high(PORT7_5);
+    gpio_write_pin_high(PORT4_7);
+    IEN1 = ien1;
+    IEN0 = ien0;
+    EA   = 1;
+    link_resume();
+    if (setup_state != SETUP_OFF) {
+        setup_end();
+    } else {
+        link_lcd_screen(LCD_SCREEN_HOME, 0);
+    }
+    idle_time = timer_read32();
+    wake_time = idle_time;
+}
+
+/* Don't sleep while an EEPROM save is pending or in progress; its delay timer stops in power-down. */
+#ifdef EEPROM_SH68F90_CODE_FLASH
+#    define EEPROM_BUSY() eeprom_code_flash_busy()
+#else
+#    define EEPROM_BUSY() false
+#endif
+static __xdata uint8_t usb_power_seen = LINK_USB_POWER_UNKNOWN;
+
+static void idle_task(void) {
+    if (link_usb_power != usb_power_seen) {
+        usb_power_seen = link_usb_power;
+        idle_time      = timer_read32();
+    }
+    if (k761_mode < MODE_24G || !usb_stopped || EEPROM_BUSY()) {
+        return;
+    }
+#ifndef K761_IDLE_SLEEP_USB
+    if (link_usb_power != 0) {
+        return;
+    }
+#endif
+    if (k761_battery_critical ? timer_elapsed32(wake_time) >= CRITICAL_AWAKE_MS : timer_elapsed32(idle_time) >= K761_IDLE_SLEEP_MS && last_input_activity_elapsed() >= K761_IDLE_SLEEP_MS) {
+        idle_sleep();
+    }
+}
+
 /* Build the LCD status byte (stock 0x006E): 01 for wired; for 2.4G/BT, 02 + link state (04 pairing, 08 connecting, 0C
  * connected) + channel (10/20/30 for BT1-BT3). Add 80 in MAC mode. */
 static void status_task(void) {
@@ -596,6 +703,7 @@ void housekeeping_task_kb(void) {
         battery_task();
         m_led_task();
         display_task();
+        idle_task();
     }
 }
 

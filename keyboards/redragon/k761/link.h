@@ -107,8 +107,9 @@ void link_lcd_set(uint8_t frame, uint8_t value);
 /* Queues an LCD_SCREEN frame if more than reserve queue slots are free, returning true if queued. Frames are sent in
  * order without deduplicating repeated values. */
 bool link_lcd_screen(uint8_t value, uint8_t reserve);
-/* Call before USB suspend. Blocks until any in-flight exchange finishes, resetting the watchdog while waiting.
- * Afterward, link_task() sends only B6 until link_resume() is called. */
+/* First step before USB suspend or idle sleep. Drains queued A2 frames for up to 500 ms (dropping the rest) and
+ * finishes any in-flight exchange, blocking and resetting the watchdog while waiting. Afterward, link_task() sends only
+ * B6 until link_resume(). */
 void link_suspend_begin(void);
 /* Call after link_suspend_begin(). Sends B6 (matching stock firmware) and waits up to LINK_REPLY_TIMEOUT_MS for the
  * reply. Unlike stock firmware, which waits indefinitely, this times out so a missing reply cannot stall suspend.
@@ -120,8 +121,9 @@ void link_sleep(void);
 /* Call after each wake from power-down to restore what link_sleep() changed. */
 void link_wake(void);
 /*
- * Call on USB resume. Pulses P4.1 low to match stock wake behavior, re-queues all previously set LCD frames, and
- * restarts the link with startup delays (LCD frames after LCD_START_MS, A0 after LINK_BATTERY_FIRST_MS).
+ * Call on USB resume or after idle sleep. Pulses P4.1 low (matching stock wake), queues B5 in 2.4G/BT modes, re-queues
+ * all previously set LCD frames, and restarts the link with startup delays (LCD frames after LCD_START_MS, A0 after
+ * LINK_BATTERY_FIRST_MS).
  *
  * After B6, the LCD wakes up blank and the battery frame alone does not restore it, so we resend all LCD frames as at
  * startup; the caller must still queue LCD_SCREEN. (Stock firmware does not resend LCD frames after USB suspend.)

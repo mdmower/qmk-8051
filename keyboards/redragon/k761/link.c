@@ -11,7 +11,7 @@
  *
  * 5A frame format: [5A, cmd, frame_len, data..., checksum], where checksum = FF - sum(cmd, frame_len, data...). Every
  * 5A frame expects a reply. Commands (timed to match stock firmware): F1 00 (switch positions), A0 00 (battery level),
- * C3 (USB power level), BB (BT name, sent once at startup), and B6 00 (sent before USB suspend). Radio commands: B4
+ * C3 (USB power level), BB (BT name, once at startup), and B6 00 (before USB suspend or idle sleep). Radio commands: B4
  * (connect), B8 (pair), B5 (link state), B9 (host LEDs), and A2 (key reports).
  *
  * LCD frames: [50, cmd, data_len, data..., checksum] (same checksum: FF - sum(cmd, data_len, data...)). They expect no
@@ -66,6 +66,8 @@
  * stock, we also count A2 frames that get neither an ACK nor a NAK so an unresponsive radio cannot starve F1 polling
  * (A2 has higher priority than F1). */
 #define NAK_MAX 20
+/* Timeout for flushing queued A2 frames before idle sleep; anything still queued is dropped. */
+#define FLUSH_MS 500
 
 #define FRAME_START 0x5A
 #define LCD_FRAME_START 0x50
@@ -800,6 +802,14 @@ void link_task(void) {
 /* Both functions read RSTSTAT to reset the watchdog, since finishing an in-flight exchange plus the B6 exchange can
  * exceed the 1024 ms watchdog period. */
 void link_suspend_begin(void) {
+    uint16_t start = timer_read();
+
+    /* Drain queued A2 frames (key releases before idle sleep) first, for up to FLUSH_MS. */
+    while (queue_count && timer_elapsed(start) < FLUSH_MS) {
+        (void)RSTSTAT;
+        link_task();
+    }
+    queue_clear();
     paused = 1;
     while (state != STATE_IDLE) {
         (void)RSTSTAT;
@@ -834,7 +844,8 @@ void link_wake(void) {
     REN = 1;
 }
 
-/* Stock firmware pulses P4.1 for 10 NOPs at 24 MHz (~0.5 us, 0x71DC). */
+/* Stock firmware pulses P4.1 for 10 NOPs at 24 MHz (~0.5 us, 0x71DC). In 2.4G and BT modes, follow up with B5, matching
+ * stock idle-sleep wake (0x6F9C). */
 void link_resume(void) {
     uint8_t i;
 
@@ -847,6 +858,9 @@ void link_resume(void) {
     poll_time    = lcd_time;
     battery_time = lcd_time - (LINK_BATTERY_MS - LINK_BATTERY_FIRST_MS);
     paused       = 0;
+    if (link_mode > LINK_MODE_WIRED) {
+        b5_pending = 1;
+    }
     for (i = 0; i < LCD_COUNT; i++) {
         if (i != LCD_SCREEN && lcd_value[i] != LCD_UNSET) {
             lcd_pending |= lcd_bit[i];
