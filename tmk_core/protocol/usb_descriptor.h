@@ -328,7 +328,11 @@ enum usb_endpoints {
 #endif
 #endif // PROTOCOL_CH555, PROTOCOL_SH68F90
 
-#define KEYBOARD_EPSIZE 8
+#ifdef NKRO_BOOT_COMPAT_ENABLE
+#    define KEYBOARD_EPSIZE 38
+#else
+#    define KEYBOARD_EPSIZE 8
+#endif
 #ifndef SHARED_EPSIZE
 #    define SHARED_EPSIZE 32
 #endif
