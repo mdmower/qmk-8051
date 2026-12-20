@@ -5,6 +5,7 @@
 #include "eeprom_driver.h"
 #include "timer.h"
 #include "eeprom_sh68f90_code_flash.h"
+#include "eeprom_code_flash_record.h"
 
 /* SH68F90.mk sets the store's bounds: it occupies [SH68F90_EEPROM_CODE_FLASH_ADDR, SH68F90_EEPROM_CODE_FLASH_END),
  * and code is linked below it (CODE_SIZE). */
@@ -66,6 +67,16 @@ static __xdata uint8_t header_buf[HEADER_SIZE];
 #define H_VALID (HEADER_SIZE - 1)
 
 #define NO_SLOT 0xFF
+
+__code const eeprom_code_flash_record_t eeprom_code_flash_record = {
+    .marker          = EEPROM_RECORD_MARKER,
+    .format          = EEPROM_RECORD_FORMAT,
+    .size            = EEPROM_SIZE,
+    .address         = SH68F90_EEPROM_CODE_FLASH_ADDR,
+    .layout          = SH68F90_EEPROM_LAYOUT,
+    .magic           = EECONFIG_MAGIC_NUMBER,
+    .kb_data_version = EECONFIG_KB_DATA_VERSION,
+};
 
 static uint8_t  newest      = NO_SLOT; // slot of the newest valid copy
 static uint16_t newest_seq  = 0;
