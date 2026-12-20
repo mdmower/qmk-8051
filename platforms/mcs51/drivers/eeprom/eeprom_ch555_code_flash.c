@@ -5,6 +5,7 @@
 #include "eeprom_driver.h"
 #include "timer.h"
 #include "eeprom_ch555_code_flash.h"
+#include "eeprom_code_flash_record.h"
 
 /* The MCU's build rules set the store's bounds: it occupies [CH555_EEPROM_CODE_FLASH_ADDR,
  * CH555_EEPROM_CODE_FLASH_END), and code is linked below it (CODE_SIZE). */
@@ -57,6 +58,16 @@ static __xdata __at(CH555_EEPROM_CODE_FLASH_XRAM + EEPROM_SIZE) uint8_t header_b
 #define H_VALID (ROM_PAGE_SIZE - 1)
 
 #define NO_SLOT 0xFF
+
+__code const eeprom_code_flash_record_t eeprom_code_flash_record = {
+    .marker          = EEPROM_RECORD_MARKER,
+    .format          = EEPROM_RECORD_FORMAT,
+    .size            = EEPROM_SIZE,
+    .address         = CH555_EEPROM_CODE_FLASH_ADDR,
+    .layout          = CH555_EEPROM_LAYOUT,
+    .magic           = EECONFIG_MAGIC_NUMBER,
+    .kb_data_version = EECONFIG_KB_DATA_VERSION,
+};
 
 /* DPTR as one 16-bit SFR: the block program reads its data from xRAM at DPTR. */
 __sfr16 __at(0x8382) CF_DPTR;

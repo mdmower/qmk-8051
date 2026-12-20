@@ -164,6 +164,8 @@ Setting `EEPROM_DRIVER = vendor` selects the MCU series' code-flash EEPROM drive
 - **CH555 (`eeprom_ch555_code_flash.c`):** Maintains a full working copy of the EEPROM in xRAM (`CH555_EEPROM_CODE_FLASH_XRAM`) and flushes dirty data to one of two alternating slots at the top of application code flash 2 seconds after the last write. `CH555.mk` reduces `CODE_SIZE` automatically so application code never overlaps the EEPROM slots.
 - **SH68F90A (`eeprom_sh68f90_code_flash.c`):** Uses two alternating multi-sector slots in code flash (512-byte sectors, with a 16-byte header at the end of each slot's final sector). To conserve xRAM, only a single 512-byte sector is cached in xRAM at a time while other sectors are read directly from the active flash slot; cross-sector writes flush the dirty sector before switching.
 
+Both drivers embed the 20-byte record from `eeprom_code_flash_record.h` in the firmware image. It holds the EEPROM size, store address, layout number, and QMK's `EECONFIG_MAGIC_NUMBER` and `EECONFIG_KB_DATA_VERSION`. Flash tools can read it to check whether the firmware will load saved settings.
+
 ## Adding an MCU
 
 To port the `mcs51` platform to another 8051 microcontroller, follow the structure used by the CH555 and SH68F90A ports:
