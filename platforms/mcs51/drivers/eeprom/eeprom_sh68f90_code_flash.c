@@ -76,6 +76,8 @@ __code const eeprom_code_flash_record_t eeprom_code_flash_record = {
     .layout          = SH68F90_EEPROM_LAYOUT,
     .magic           = EECONFIG_MAGIC_NUMBER,
     .kb_data_version = EECONFIG_KB_DATA_VERSION,
+    .arrangement     = EEPROM_RECORD_ARRANGEMENT,
+    .via_magic       = EEPROM_RECORD_VIA_MAGIC,
 };
 
 static uint8_t  newest      = NO_SLOT; // slot of the newest valid copy
