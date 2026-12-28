@@ -49,14 +49,7 @@ The `macro` keymap replicates the stock firmware's on-board macro recorder on **
 - **Play a macro:** Press **G1–G5** (sends one press or release event every 10 ms; unassigned G keys send nothing).
 - **Clear a macro:** Press **Rec**, press the target **G1–G5** key, and immediately press **Rec** without typing any keys.
 
-On-board macros live in the code-flash EEPROM store, which is erased every time you flash a new firmware image. As long as the new `macro` build uses the same store layout, you can back up your macros before entering the bootloader and merge them into the new image:
-
-```sh
-python -I util/ch555_store.py backup k580_macros.bin
-python -I util/ch555_store.py merge redragon_k580_macro.bin k580_macros.bin k580_macro_restore.bin
-# Enter the bootloader (Fn+Esc), then flash the merged image:
-python -I util/wch_isp.py flash k580_macro_restore.bin
-```
+On-board macros live in the code-flash EEPROM store, which is erased every time you flash a new firmware image.
 
 ## Side Lighting Shortcuts
 

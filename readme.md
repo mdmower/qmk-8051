@@ -311,7 +311,7 @@ Keyboards with side RGB strips (the [K580](keyboards/redragon/k580/) and [K668](
 - **Disabled QMK features:** Several QMK features are disabled in `config.h` and `rules.mk` to fit 8051 flash and RAM constraints. Enabling additional features may also require `#ifdef __SDCC` adaptations in QMK core files.
 - **Unsupported keycodes shown in VIA:** VIA displays keycodes for features that are compiled out of these builds (such as mouse keys, or tap-hold and one-shot keys where disabled). Assigning them in VIA has no effect, except that when tap/one-shot support is disabled, `LT(layer, key)` and `MT(mod, key)` send only their basic keycode, `OSM(mod)` acts as a normal modifier, and `TT(layer)` acts as `TG(layer)`.
 - **No QMK `rgb_matrix`:** QMK's `rgb_matrix` subsystem does not compile under SDCC. Keyboards use dedicated 8051 lighting drivers instead.
-- **OS support for scripts:** `evision_dump.py`, `evision_flash.py`, `sinowealth_flash.py`, `wch_isp.py`, `evision_wch_switch.py`, and `ch555_store.py` support Linux and Windows only.
+- **OS support for scripts:** `evision_dump.py`, `evision_flash.py`, `sinowealth_flash.py`, `wch_isp.py`, and `evision_wch_switch.py` only run on Linux and Windows.
 
 ## Development
 

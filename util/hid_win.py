@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Windows device access for evision_flash.py, evision_dump.py, sinowealth_flash.py, and ch555_store.py. On Windows,
-these tools load this file in place of their sysfs and hidraw functions. The functions have the same names and return
-the same values. These functions use SetupAPI, cfgmgr32, and hid.dll through ctypes from the Python standard library.
-Any user can open vendor and consumer HID collections without a driver or administrator rights.
+"""Windows HID device access for evision_flash.py, evision_dump.py, and sinowealth_flash.py.
+
+On Windows, those tools import this module as a drop-in replacement for their Linux sysfs and hidraw helpers
+(matching function names and return values). It calls SetupAPI, cfgmgr32, and hid.dll through Python's
+standard-library ctypes module. Any user can open vendor and consumer HID collections without a custom driver or
+administrator privileges.
 """
 import re, os, time, errno, collections, importlib.util
 

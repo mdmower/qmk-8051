@@ -8,6 +8,3 @@
 /* Layout of the macros in the EEPROM (eeprom_ch555_code_flash.h): format 1 in the
  * high byte, EECONFIG_SIZE (where the macros start) in the low byte; keymap.c checks the low byte. */
 #define CH555_EEPROM_LAYOUT 0x0125
-
-/* Raw HID commands that read the EEPROM, for a backup of the macros (redragon_ch555.h) */
-#define REDRAGON_STORE_COMMANDS
