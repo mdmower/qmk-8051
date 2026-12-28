@@ -6,13 +6,12 @@
 #ifdef EEPROM_CH555_CODE_FLASH
 #    include "eeprom_ch555_code_flash.h"
 #endif
-#ifdef REDRAGON_STORE_COMMANDS
-#    if !defined(EEPROM_CH555_CODE_FLASH) || !defined(RAW_ENABLE) || defined(VIA_ENABLE)
-#        error "REDRAGON_STORE_COMMANDS needs EEPROM_CH555_CODE_FLASH and RAW_ENABLE, and not VIA_ENABLE"
-#    endif
-#    include "eeprom.h"
+#ifdef RAW_ENABLE
 #    include "raw_hid.h"
 #    include "usb_descriptor.h" // RAW_EPSIZE
+#endif
+#ifdef VIA_ENABLE
+#    include "via.h"
 #endif
 
 _Static_assert(LED_FX_SAVE_SIZE + REDRAGON_KB_SETTINGS <= FLASH_STORE_SIZE, "saved settings: at most FLASH_STORE_SIZE bytes");
@@ -167,46 +166,49 @@ void redragon_led_update(led_t led_state) {
 }
 #endif
 
-#ifdef REDRAGON_STORE_COMMANDS
+#ifdef RAW_ENABLE
 /*
- * Raw HID: read-only access to the EEPROM, for a backup (the backup command of ch555_store.py).
- * Replies are 32 bytes, byte 0 the command.
- * STORE_INFO: reply bytes 1 format (1), 2-3 EEPROM_SIZE, 4-5 the store's code-flash address, 6-7
- * CH555_EEPROM_LAYOUT (16-bit values little-endian), the rest 0.
- * STORE_READ, bytes 1-2 offset (little-endian), 3 count (1-28): reply bytes 1-3 as sent, from byte 4 the count
- * EEPROM bytes at offset (the copy in xRAM, with changes not yet saved), the rest 0.
- * Any other command or a read outside the EEPROM: reply byte 0 0xFF, the rest 0.
+ * Read-only access to code and data flash over raw HID, used by flash tools for backups.
+ * All replies are 32 bytes, zero-padded.
+ *
+ * Request: byte 0 = FLASH_READ, bytes 1-2 = little-endian address, byte 3 = count (1-28).
+ *          The read must stay below BOOT_LOAD_ADDR.
+ * Reply:   bytes 0-3 echo the request header, followed by count bytes from flash.
+ * Error:   byte 0 = 0xFF (zero-padded) on an out-of-range read or bad count, or on any
+ *          other command when VIA is disabled. With VIA enabled, other commands go to VIA.
  */
-#    define STORE_INFO 0x80
-#    define STORE_READ 0x81
+#    define FLASH_READ 0x82
 
-void raw_hid_receive(uint8_t *data, uint8_t length) {
+static void flash_read(uint8_t *data) {
     static uint8_t reply[RAW_EPSIZE];
-    uint8_t        cmd    = data[0];
-    uint16_t       offset = data[1] | (uint16_t)data[2] << 8;
-    uint8_t        count  = data[3];
+    uint16_t       addr  = data[1] | (uint16_t)data[2] << 8;
+    uint8_t        count = data[3];
 
-    (void)length;
     memset(reply, 0, sizeof(reply));
-    reply[0] = cmd;
-    if (cmd == STORE_INFO) {
-        reply[1] = 1;
-        reply[2] = (uint8_t)(EEPROM_SIZE);
-        reply[3] = (uint8_t)((EEPROM_SIZE) >> 8);
-        reply[4] = (uint8_t)(CH555_EEPROM_CODE_FLASH_ADDR);
-        reply[5] = (uint8_t)((CH555_EEPROM_CODE_FLASH_ADDR) >> 8);
-        reply[6] = (uint8_t)(CH555_EEPROM_LAYOUT);
-        reply[7] = (uint8_t)((CH555_EEPROM_LAYOUT) >> 8);
-    } else if (cmd == STORE_READ && count >= 1 && count <= sizeof(reply) - 4 && offset <= EEPROM_SIZE - count) {
-        reply[1] = (uint8_t)offset;
-        reply[2] = offset >> 8;
-        reply[3] = count;
-        eeprom_read_block(reply + 4, (void *)offset, count);
+    if (data[0] == FLASH_READ && count >= 1 && count <= sizeof(reply) - 4 && addr <= BOOT_LOAD_ADDR - count) {
+        memcpy(reply, data, 4);
+        memcpy(reply + 4, (__code const uint8_t *)addr, count);
     } else {
         reply[0] = 0xFF;
     }
     raw_hid_send(reply, sizeof(reply));
 }
+
+#    ifdef VIA_ENABLE
+bool via_command_kb(uint8_t *data, uint8_t length) {
+    (void)length;
+    if (data[0] != FLASH_READ) {
+        return false;
+    }
+    flash_read(data);
+    return true;
+}
+#    else
+void raw_hid_receive(uint8_t *data, uint8_t length) {
+    (void)length;
+    flash_read(data);
+}
+#    endif
 #endif
 
 /* Settings that wait for their save are saved at the start of a suspend: the timer of the delay stops while the MCU
