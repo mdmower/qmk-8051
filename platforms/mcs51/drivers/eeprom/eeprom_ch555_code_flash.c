@@ -67,6 +67,8 @@ __code const eeprom_code_flash_record_t eeprom_code_flash_record = {
     .layout          = CH555_EEPROM_LAYOUT,
     .magic           = EECONFIG_MAGIC_NUMBER,
     .kb_data_version = EECONFIG_KB_DATA_VERSION,
+    .arrangement     = EEPROM_RECORD_ARRANGEMENT,
+    .via_magic       = EEPROM_RECORD_VIA_MAGIC,
 };
 
 /* DPTR as one 16-bit SFR: the block program reads its data from xRAM at DPTR. */
