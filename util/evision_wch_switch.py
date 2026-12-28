@@ -29,8 +29,8 @@ Later flashes do not need this script. Fn+Esc, or Esc held while plugging in, st
 wch_isp.py flash writes the next image. To return to the Evision bootloader and the stock firmware, flash DUMP with
 wch_isp.py.
 
-Supports Linux and Windows using only the Python standard library. On Windows, the WCH bootloader requires the WinUSB
-driver (see docs/wch_isp_bootloader.md).
+Supports Linux and Windows using only the Python standard library. On Windows, the WCH bootloader requires the
+libusb-win32 driver (see docs/wch_isp_bootloader.md).
 """
 import argparse
 import glob

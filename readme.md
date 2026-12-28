@@ -40,7 +40,7 @@ Unzip the file, open a terminal in that folder, and follow [Getting Started](#ge
         sudo cp util/udev/70-sinowealth-isp.rules /etc/udev/rules.d/
         sudo udevadm control --reload && sudo udevadm trigger
         ```
-    - **Windows:** Install Python from [python.org](https://www.python.org/downloads/windows/) or the Microsoft Store. You do not need extra drivers for the Evision or Sinowealth bootloaders. CH555 keyboards use the WCH ISP bootloader for QMK, which needs a WinUSB driver; see [WCH ISP Bootloader](docs/wch_isp_bootloader.md). Windows Smart App Control can block unsigned Python builds (such as those installed via `uv`) from loading required DLLs. Close any running Redragon software before backing up or flashing, and run commands in PowerShell.
+    - **Windows:** Install Python from [python.org](https://www.python.org/downloads/windows/) or the Microsoft Store. You do not need extra drivers for the Evision or Sinowealth bootloaders. CH555 keyboards use the WCH ISP bootloader for QMK and need the libusb-win32 driver; see [WCH ISP Bootloader](docs/wch_isp_bootloader.md). If you use Windows on ARM with a CH555 keyboard, you should use the ARM64 build of Python from python.org, because the libusb-win32 driver only installs an ARM64 `libusb0.dll`. Windows Smart App Control can block unsigned Python builds (such as those installed via `uv`) from loading required DLLs. Close any running Redragon software before backing up or flashing, and run commands in PowerShell.
 - **A build environment** (Linux, WSL, or Docker) and a clone of this repository. See [Build Environment](#build-environment) for setup instructions.
 - **A second keyboard** connected to your computer when flashing. Once the flash process erases the firmware (or enters the Evision bootloader on CH555 keyboards), the target keyboard cannot type until a firmware image is flashed.
 
@@ -163,7 +163,7 @@ qmk flash -kb redragon/k580 -km default
 
 Once the build finishes, `qmk flash` waits for the WCH bootloader. Put the keyboard into bootloader mode by pressing **Fn+Esc**, or by holding **Esc** while plugging it in (**Ctrl-C** cancels). Before touching flash, the tool validates the image; it then erases and writes `0x0000–0xEFFF`, verifies the write, and waits for the keyboard to reconnect over USB with the image's USB ID.
 
-If a flash gets interrupted, the keyboard boots straight into the WCH bootloader on every plug-in until a flash succeeds, so just run the command again. On keyboards with a VS11K33A (currently only the K580), the tool may ask you to unplug and replug the keyboard so the WCH bootloader enters a state that allows write verification.
+If a flash gets interrupted, the keyboard boots straight into the WCH bootloader every time you plug it in until a flash succeeds, so just run the command again. On some keyboards, the tool asks you to unplug and reconnect the keyboard so the bootloader can verify the write. This has been observed on a K580 and K552.
 
 If you are not using the QMK CLI (for example, flashing from PowerShell on Windows or after a Docker build), enter the WCH bootloader and run:
 
