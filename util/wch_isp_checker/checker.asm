@@ -9,9 +9,11 @@
 ; WCH bootloader, so the computer sees 4348:55e0 again. As long as the first two bytes are 00 00, the chip also starts
 ; the bootloader at every power-up.
 ;
-; The chip ignores a program or erase command for the first page when code below the bootloader gives it, although
-; ROM_STATUS shows no error (measured on a K552, VS11K28A N23JUL15). So the checker calls the routines of the bootloader
-; (version 2.3.0), after it has compared some of their bytes.
+; Code below the bootloader cannot program or erase the first page: the chip ignores those commands while ROM_STATUS
+; reports no error (measured on a K552, VS11K28A N23JUL15). Instead, the checker calls the program, erase, and reset
+; routines in bootloader version 2.3.0. Before calling them, it checks the CRC-32 of 0xFCB1-0xFF35 (the range holding
+; all three routines) against the 2.3.0 value; on a mismatch, it leaves the first page untouched and calls the
+; bootloader with reason 2.
 ;
 ; The checker cannot return to a page that it erased. So the page with the routine "remove" goes last, and the erase
 ; routine of the bootloader then returns to the code of the bootloader that resets the chip.
@@ -44,8 +46,11 @@ P0_DIR_PU   = 0xC5
 BL_RESET    = 0xFCB1                    ; safe mode, GLOBAL_CFG = bSW_RESET, SJMP .
 BL_PROGRAM  = 0xFD69                    ; R6:R7 address, R5 length, R2:R3 data in xRAM; R7 = 0: good
 BL_ERASE    = 0xFF1B                    ; R6:R7 address in the page; changes only A and R7
+BL_CRC_END  = 0xFF36                    ; end of bootloader CRC range (one past the last byte of BL_ERASE)
 BOOTLOADER  = 0xF400
 CODE_WE     = 0x08
+AR1         = 0x01
+AR2         = 0x02
 
 PAGE0   = 0xEFBC
 END_HI  = 0xF0
@@ -77,40 +82,12 @@ same:   djnz    r2,page
 
 check:  mov     IE,#0
 
-; --- CRC-32 (reflected, 0xEDB88320) of 0x0040-0xEFFF in R7:R4. With the CRC at the end, the result is 0xDEBB20E3.
-        mov     a,#0xFF
-        mov     r4,a
-        mov     r5,a
-        mov     r6,a
-        mov     r7,a
+; --- verify the image: CRC-32 of 0x0040-0xEFFF. Because the image's CRC-32 is stored at the end of this range, the
+; result is 0xDEBB20E3 when flash matches what wch_isp.py wrote.
         mov     dptr,#0x0040
-crc:    clr     a
-        movc    a,@a+dptr
-        xrl     a,r4
-        mov     r4,a
-        mov     r3,#8
-bit:    clr     c
-        mov     a,r7
-        rrc     a
-        mov     r7,a
-        mov     a,r6
-        rrc     a
-        mov     r6,a
-        mov     a,r5
-        rrc     a
-        mov     r5,a
-        mov     a,r4
-        rrc     a
-        mov     r4,a
-        jnc     noxor
-        xrl     0x07,#0xED              ; R7
-        xrl     0x06,#0xB8
-        xrl     0x05,#0x83
-        xrl     0x04,#0x20
-noxor:  djnz    r3,bit
-        inc     dptr
-        mov     a,DPH
-        cjne    a,#END_HI,crc
+        mov     r1,#0
+        mov     r2,#END_HI
+        acall   crc32
         mov     dptr,#0x10D2
         mov     a,r4
         movx    @dptr,a
@@ -129,29 +106,17 @@ noxor:  djnz    r3,bit
         cjne    r6,#0xBB,hop
         cjne    r7,#0xDE,hop
 
-; --- are the three routines of the bootloader where they should be?
+; --- verify bootloader version 2.3.0 before calling its routines: CRC-32 of 0xFCB1-0xFF35 (covering BL_RESET,
+; BL_PROGRAM, and BL_ERASE) must yield 0xA34E55CE in R7:R4.
         inc     r0                      ; reason 2: other bootloader
-        mov     dptr,#BL_PROGRAM
-        clr     a
-        movc    a,@a+dptr
-        cjne    a,#0x8F,hop
-        mov     a,#4
-        movc    a,@a+dptr
-        cjne    a,#0xED,hop
-        mov     dptr,#BL_ERASE
-        clr     a
-        movc    a,@a+dptr
-        cjne    a,#0x8E,hop
-        mov     a,#4
-        movc    a,@a+dptr
-        cjne    a,#0x75,hop
         mov     dptr,#BL_RESET
-        clr     a
-        movc    a,@a+dptr
-        cjne    a,#0x75,hop
-        mov     a,#8
-        movc    a,@a+dptr
-        cjne    a,#0x10,hop
+        mov     r1,#<BL_CRC_END
+        mov     r2,#>BL_CRC_END
+        acall   crc32
+        cjne    r4,#0xCE,hop
+        cjne    r5,#0x55,hop
+        cjne    r6,#0x4E,hop
+        cjne    r7,#0xA3,hop
 
 ; --- the first page: copy it to xRAM, erase the temporary one, program it, compare it
         mov     r0,#0
@@ -180,6 +145,44 @@ copy:   mov     a,r0
         ljmp    remove
 
 hop:    sjmp    toboot                  ; the conditional jumps above do not reach further
+
+; --- CRC-32 of code bytes [DPTR, R2:R1), returned in R7:R4 (reflected, polynomial 0xEDB88320, initial value 0xFFFFFFFF,
+; no final XOR). Clobbers A, R3, and DPTR.
+crc32:  mov     a,#0xFF
+        mov     r4,a
+        mov     r5,a
+        mov     r6,a
+        mov     r7,a
+crc:    clr     a
+        movc    a,@a+dptr
+        xrl     a,r4
+        mov     r4,a
+        mov     r3,#8
+bit:    clr     c
+        mov     a,r7
+        rrc     a
+        mov     r7,a
+        mov     a,r6
+        rrc     a
+        mov     r6,a
+        mov     a,r5
+        rrc     a
+        mov     r5,a
+        mov     a,r4
+        rrc     a
+        mov     r4,a
+        jnc     noxor
+        xrl     0x07,#0xED              ; R7
+        xrl     0x06,#0xB8
+        xrl     0x05,#0x83
+        xrl     0x04,#0x20
+noxor:  djnz    r3,bit
+        inc     dptr
+        mov     a,DPL
+        cjne    a,AR1,crc
+        mov     a,DPH
+        cjne    a,AR2,crc
+        ret
 
 ; --- set the bits R1 of GLOBAL_CFG
 cfg:    mov     SAFE_MOD,#0x55
