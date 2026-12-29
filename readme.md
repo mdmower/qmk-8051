@@ -163,7 +163,7 @@ qmk flash -kb redragon/k580 -km default
 
 Once the build finishes, `qmk flash` waits for the WCH bootloader. Put the keyboard into bootloader mode by pressing **Fn+Esc**, or by holding **Esc** while plugging it in (**Ctrl-C** cancels). Before touching flash, the tool validates the image; it then erases and writes `0x0000–0xEFFF`, verifies the write, and waits for the keyboard to reconnect over USB with the image's USB ID.
 
-If a flash gets interrupted, the keyboard boots straight into the WCH bootloader every time you plug it in until a flash succeeds, so just run the command again. On some keyboards (observed on a K580 and K552), the bootloader cannot verify the write, so the tool adds a small checker program that does; if that fails, it asks you to unplug and reconnect the keyboard.
+If a flash gets interrupted, the keyboard boots straight into the WCH bootloader every time you plug it in until a flash succeeds, so just run the command again. On some keyboards (seen on a K580 and a K552), the bootloader can't verify the write on its own, so the tool includes a small checker program to do it instead. If the checker finds an error, the tool asks you to unplug and reconnect the keyboard.
 
 If you are not using the QMK CLI (for example, flashing from PowerShell on Windows or after a Docker build), enter the WCH bootloader and run:
 
@@ -328,7 +328,7 @@ See the [MCS-51 Platform Development Guide](docs/platformdev_mcs51.md) for detai
 | `0xF400–0xFFFF` | WCH factory ISP bootloader (USB `4348:55e0`). The chip refuses writes to this range. See [WCH ISP Bootloader](docs/wch_isp_bootloader.md).                                                                                                                                                                                                                       |
 
 - **Bootloader entry:** Press **Fn+Esc** in QMK to jump to the WCH bootloader, or hold **Esc** while plugging in the keyboard. QMK checks **Esc** (`P0.0` / `P4.0` on all supported CH555 boards) in `early_hardware_init_pre()`, before C startup initializes variables or any other QMK code runs. That way, you can still reach the bootloader even if later startup code hangs.
-- **Interrupted flashes:** `util/wch_isp.py` erases `0x0000–0xEFFF` first and writes the first page (`0x0000–0x003F`) last. While that page is erased, the chip boots straight into the WCH bootloader on every power-up, so you can retry an interrupted flash.
+- **Interrupted flashes:** `util/wch_isp.py` erases `0x0000–0xEFFF` first and writes the first page (`0x0000–0x003F`) last. On chips that need the checker, `0x0000–0x003F` holds a temporary page starting with `00 00` until the checker verifies the CRC and writes the real first page. As long as those first two bytes read `00 00`, the chip boots straight into the WCH bootloader on every power-up, so you can retry an interrupted flash.
 - **Recovery:** Be careful when changing flash-writing or startup code: a single `bCODE_WE` bit unlocks writes to all of code flash (`0x0000–0xEFFF`). If an image hangs before the Esc check, the only way back into the WCH bootloader is to hold pin `P1.5` low while plugging in the keyboard (untested on these keyboards).
 
 #### SH68F90A Keyboards
