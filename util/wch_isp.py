@@ -29,14 +29,21 @@ whole image is in place. After the reset, the script waits on the same USB port 
 ID. By default, it accepts any VID:PID found in the image's USB device descriptors (within 0x0000-0xEFFF), or any device
 other than the bootloader if none are found there. Pass --expect VID:PID to wait for a specific ID instead.
 
-On some chips, the bootloader cannot read flash after a call from the firmware, so it cannot verify. The reply to
-IDENTIFY signals this limitation. In these cases, the script writes the image without its first page, together with a
-small checker (wch_isp_checker.bin) in unused flash at 0xEE80-0xEFFF and a temporary first page that leads to it, and
-resets the chip. The checker computes the CRC-32 of 0x0040-0xEFFF. Only if the CRC is correct, it writes the first page
-of the image, erases itself and starts the firmware, so the flash holds the same bytes as after a normal flash.
-Otherwise the bootloader comes back. If the image leaves no room for the checker, the checker does not start, or
---replug is given, the script erases the flash, asks you to unplug the keyboard and plug it in again, and then writes
-and verifies in the session that follows the power-up.
+On some chips, the bootloader cannot read flash after a call from the firmware, so it cannot verify writes. The reply to
+IDENTIFY reports this limitation. When that happens, the script writes the image from its second page on, puts a small
+checker (wch_isp_checker.bin) in unused flash at 0xEE80-0xEFFF, and writes a temporary first page that jumps to it
+before resetting the chip. The checker computes a CRC-32 over 0x0040-0xEFFF and a second CRC-32 to confirm the
+bootloader is the version whose routines it calls to write the first page. If both match, it writes the image's first
+page, verifies it, erases itself, and starts the firmware, leaving the chip with the same flash contents as a normal
+flash.
+
+If the image uses 0xEE80-0xEFFF or --replug is given, the script skips the checker: it erases the flash, asks you to
+unplug and replug the keyboard, and writes and verifies in the new power-up session. If the checker finds an error, the
+bootloader reappears with the reason, and the script falls back to the same erase-and-replug path. If neither the
+firmware nor the bootloader appears after the reset, the script asks you to replug without erasing. Because the
+temporary first page starts with 00 00, powering up enters the bootloader if the first page is not complete, and the
+script continues in that session. If the firmware calls the bootloader again after the checker finishes (as QMK does
+while Esc is held), the script leaves flash alone, asks you to release the keys, and resets the chip again.
 
 The script refuses an image if: 1) it does not start with a jump, 2) it has an interrupt vector that is neither an
 LJMP into the image nor RETI, or 3) it has no clr P1.5, lcall 0xF400 sequence. --force flashes such an image anyway.
