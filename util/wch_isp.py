@@ -37,13 +37,13 @@ bootloader is the version whose routines it calls to write the first page. If bo
 page, verifies it, erases itself, and starts the firmware, leaving the chip with the same flash contents as a normal
 flash.
 
-If the image uses 0xEE80-0xEFFF or --replug is given, the script skips the checker: it erases the flash, asks you to
-unplug and replug the keyboard, and writes and verifies in the new power-up session. If the checker finds an error, the
-bootloader reappears with the reason, and the script falls back to the same erase-and-replug path. If neither the
-firmware nor the bootloader appears after the reset, the script asks you to replug without erasing. Because the
-temporary first page starts with 00 00, powering up enters the bootloader if the first page is not complete, and the
-script continues in that session. If the firmware calls the bootloader again after the checker finishes (as QMK does
-while Esc is held), the script leaves flash alone, asks you to release the keys, and resets the chip again.
+If the image uses 0xEE80-0xEFFF, the script skips the checker: it erases the flash, asks you to unplug and replug the
+keyboard, and writes and verifies in the new power-up session. If the checker finds an error, the bootloader reappears
+with the reason, and the script falls back to the same erase-and-replug path. If neither the firmware nor the bootloader
+appears after the reset, the script asks you to replug without erasing. Because the temporary first page starts with
+00 00, powering up enters the bootloader if the first page is not complete, and the script continues in that session. If
+the firmware calls the bootloader again after the checker finishes (as QMK does while Esc is held), the script leaves
+flash alone, asks you to release the keys, and resets the chip again.
 
 The script refuses an image if: 1) it does not start with a jump, 2) it has an interrupt vector that is neither an
 LJMP into the image nor RETI, or 3) it has no clr P1.5, lcall 0xF400 sequence. --force flashes such an image anyway.
@@ -554,10 +554,10 @@ def run_checker(isp, uid, ids, state):
                 print("Is Esc held? Release all keys of the keyboard. The next reset follows in %d s." % KEY_PAUSE,
                       flush=True)
         raise SystemExit("the bootloader came back after %d resets%s. Nothing was erased. Release all keys, unplug the "
-                         "keyboard and plug it in again. If the firmware does not start, run the flash again with "
-                         "--replug." % (CHECKER_TRIES,
-                                        ", although the image is written and verified" if state["checker"] == "done"
-                                        else ""))
+                         "keyboard and plug it in again. If the bootloader starts and not the firmware, run the flash "
+                         "again." % (CHECKER_TRIES,
+                                     ", although the image is written and verified" if state["checker"] == "done"
+                                     else ""))
     except BaseException:
         isp.close()
         raise
@@ -628,7 +628,7 @@ def do_flash(a):
                 if boot_load:
                     raise SystemExit("IDENTIFY fails after a power-up entry, so a write could not be verified. "
                                      "Nothing was written.")
-                sealed = "--replug" if a.replug else seal(data)
+                sealed = seal(data)
                 erased = True                            # an error of the erase request may come after the erase
                 if isinstance(sealed, str):
                     print("  no checker: %s" % sealed, flush=True)
@@ -761,8 +761,6 @@ def main():
     g.add_argument("--poll", action="store_true", help="wait up to %d s for the bootloader" % POLL_TIMEOUT)
     g.add_argument("--wait", action="store_true", help="wait indefinitely for the bootloader")
     p.add_argument("--force", action="store_true", help="flash an image that fails the checks")
-    p.add_argument("--replug", action="store_true", help="do not use the checker: on a chip that needs it, erase, ask "
-                                                         "for a replug, then write and verify")
     p.add_argument("--expect", type=usb_id, help="VID:PID to wait for after reset (default: IDs from the image's USB "
                                                  "device descriptors; otherwise any non-bootloader device on the same "
                                                  "USB port)")
