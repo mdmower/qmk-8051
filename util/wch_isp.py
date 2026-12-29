@@ -468,7 +468,7 @@ def write_sealed(isp, full, used):
     isp.erase()
     print("  erase    0x0000-0x%04X" % (CODE_SIZE - 1), flush=True)
     for addr, end, what in ((PAGE, min(used, CHECKER_ADDR), ""), (CHECKER_ADDR, CODE_SIZE, " (checker)"),
-                            (0, PAGE, " (temporary: jump to the checker)")):
+                            (0, PAGE, " (temporary first page until the image is verified)")):
         if addr >= end:
             continue
         if isp.program(addr, full[addr:end]) is not None:
@@ -612,8 +612,8 @@ def do_flash(a):
     if expect and not a.expect:
         print("          USB device descriptors in 0x0000-0x%04X: %s" % (len(data) - 1, id_list(expect, ", ")))
     print("plan    : A7 READ_CONFIG, A1 IDENTIFY, A3 ISP_KEY; if the bootloader reads no flash in this session:\n"
-          "          A4 erase, A5 with a temporary first page, A2 reset; the checker verifies, writes the first page\n"
-          "          and erases itself;\n"
+          "          A4 erase, A5 image and checker, A2 reset; the checker verifies the image and starts\n"
+          "          the firmware;\n"
           "          otherwise A4 erase, replug, A7, A1, A3\n"
           "          A4 erase 0x0000-0x%04X, A5/A6 0x%04X-0x%04X, A5/A6 0x0000-0x%04X, A2 reset, wait for %s"
           % (CODE_SIZE - 1, PAGE, len(data) - 1, PAGE - 1, names))
@@ -637,7 +637,7 @@ def do_flash(a):
                     state["checker"] = None              # the firmware runs, or the image is not complete
                     if hit:
                         print("%04x:%04x enumerated at USB %s" % (hit[0], hit[1], hit[2]))
-                        print("The checker found the CRC correct, wrote the first page and erased itself.")
+                        print("The image is written and verified.")
                         if expect and (hit[0], hit[1]) not in expect:
                             raise SystemExit("%s did not appear at USB %s, but %04x:%04x did. The image was written "
                                              "and verified; check the USB ID of the firmware."
