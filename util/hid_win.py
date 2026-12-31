@@ -273,8 +273,8 @@ def close_node(node):
     CloseHandle(node.h)
 
 def _io(node, start, timeout):
-    """Run the overlapped call start(overlapped). Return the byte count, or None if it did not complete within
-    timeout seconds (it is then canceled)."""
+    """Run the overlapped call start(overlapped) and return the byte count. Return None if it times out after timeout
+    seconds and is canceled; if it finishes between the timeout and the cancel, return the byte count."""
     ov = OVERLAPPED(hEvent=node.event)
     if not start(ctypes.byref(ov)):
         err = ctypes.get_last_error()
@@ -283,7 +283,9 @@ def _io(node, start, timeout):
     n = W.DWORD()
     if WaitForSingleObject(node.event, int(timeout * 1000)) != WAIT_OBJECT_0:
         CancelIoEx(node.h, ctypes.byref(ov))
-        GetOverlappedResult(node.h, ctypes.byref(ov), ctypes.byref(n), True)    # until the cancel completes
+        # wait for the cancel to finish; true if the transfer completed first
+        if GetOverlappedResult(node.h, ctypes.byref(ov), ctypes.byref(n), True):
+            return n.value
         return None
     if not GetOverlappedResult(node.h, ctypes.byref(ov), ctypes.byref(n), False):
         raise ctypes.WinError(ctypes.get_last_error())
