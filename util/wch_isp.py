@@ -45,10 +45,12 @@ appears after the reset, the script asks you to replug without erasing. Because 
 the firmware calls the bootloader again after the checker finishes (as QMK does while Esc is held), the script leaves
 flash alone, asks you to release the keys, and resets the chip again.
 
-The script refuses an image if: 1) it does not start with a jump, 2) it has an interrupt vector that is neither an
-LJMP into the image nor RETI, or 3) it has no clr P1.5, lcall 0xF400 sequence. --force flashes such an image anyway.
-The bootloader does not identify the keyboard model, so make sure the image you intend to flash is for the correct
-board.
+Images are rejected if: 1) they do not start with a jump, 2) any interrupt vector is neither an LJMP into the image nor
+RETI, or 3) they lack a clr P1.5, lcall 0xF400 sequence. A 64 KB dump runs through these same checks on 0x0000-0xEFFF
+unless 0x0000-0x27FF contains the Evision bootloader's USB ID (0c45:7687). Stock dumps with that bootloader are
+rejected unless they start with a jump and have the boot marker AA 55 33 CC at 0x27C0, which the Evision bootloader
+requires to start the firmware. Use --force to override these checks. Because the bootloader does not identify the
+keyboard model, make sure the image matches your board.
 
 The script refuses to run if multiple 4348:55e0 devices are connected.
 
@@ -94,6 +96,10 @@ CHECKER_JUMP = 0x0002                    # in the temporary first page, after th
 CHECKER_ERROR, CHECKER_DONE = 0xce, 0xcd # the result of the checker, in byte 6 of the first READ_CONFIG reply after it
 CHECKER_TRIES = 6                        # resets, if the bootloader comes back without an error of the checker
 BOOT_LOAD = 0x20                         # bBOOT_LOAD in config byte 4 of the READ_CONFIG reply
+EVISION_END = 0x2800                     # stock Evision bootloader occupies 0x0000-0x27FF
+EVISION_ID = bytes.fromhex("450c8776")   # 0c45:7687 in the Evision bootloader's USB device descriptor (little-endian)
+# Evision bootloader only starts firmware at 0x2800 if this marker is at 0x27C0
+BOOT_MARKER, BOOT_MARKER_ADDR = bytes.fromhex("aa5533cc"), 0x27c0
 
 CMD_TIMEOUT_MS = 2000
 ERASE_TIMEOUT_MS = 30000
@@ -121,13 +127,28 @@ def is_jump(op):
     return op == LJMP or op == SJMP or op & AJMP_MASK == AJMP
 
 
+def not_a_jump(img):
+    return "0x0000 holds %s, not a jump%s" % (img[:3].hex(" "), ": with 00 00 there the chip starts the bootloader at "
+                                              "every power-up" if img[:2] == b"\x00\x00" else "")
+
+
+def check_dump(img):
+    """Return problems found in a 64 KB dump with the Evision bootloader, as a list of strings."""
+    bad = [] if is_jump(img[0]) else [not_a_jump(img)]
+    if img[BOOT_MARKER_ADDR:BOOT_MARKER_ADDR + len(BOOT_MARKER)] != BOOT_MARKER:
+        bad.append("no boot marker %s at 0x%04X (found %s): the Evision bootloader would not start the firmware"
+                   % (BOOT_MARKER.hex(" ").upper(), BOOT_MARKER_ADDR,
+                      img[BOOT_MARKER_ADDR:BOOT_MARKER_ADDR + len(BOOT_MARKER)].hex(" ")))
+    return bad
+
+
 def check_image(img):
     """The problems of a firmware image linked at 0x0000, as a list of strings."""
     if not PAGE <= len(img) <= CODE_SIZE:
         return ["%d bytes: an image holds 64 to %d bytes (0x0000-0x%04X)" % (len(img), CODE_SIZE, CODE_SIZE - 1)]
     bad = []
     if not is_jump(img[0]):
-        bad.append("0x0000 holds %s, not a jump" % img[:3].hex(" "))
+        bad.append(not_a_jump(img))
     for v in VECTORS:
         if img[v] == RETI:
             continue
@@ -144,11 +165,12 @@ def check_image(img):
 def load(path, force=False):
     """The bytes to write (whole pages) and a description of the file. Exit when the file fails the checks."""
     img = read_file(path)
-    if len(img) == FLASH_SIZE:
+    if len(img) == FLASH_SIZE and EVISION_ID in img[:EVISION_END]:
+        kind = "a 64 KB dump with the Evision bootloader"
+        bad = check_dump(img)
+    elif len(img) == FLASH_SIZE:
         kind = "a 64 KB dump"
-        bad = [] if is_jump(img[0]) else ["0x0000 holds %s, not a jump%s" % (
-            img[:3].hex(" "), ": with 00 00 there the chip starts the bootloader at every power-up"
-            if img[:2] == b"\x00\x00" else "")]
+        bad = check_image(img[:CODE_SIZE])
     else:
         kind = "a firmware image"
         bad = check_image(img)
