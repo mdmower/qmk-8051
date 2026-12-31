@@ -100,6 +100,7 @@ ISP_JUMP = bytes.fromhex("c2af75f0a5745a02ff00")   # clr EA; mov B,#0xA5; mov A,
 BOOT_PROLOGUE = bytes.fromhex("c2af758170")         # clr EA; mov SP,#0x70
 RESERVED = range(0x10f0, FW_SIZE, 0x2000)   # 24 bytes from each: no code, 0xA5 (the OVL reset opcode)
 RESERVED_LEN = 24
+HEX_EXTS = (".hex", ".ihx")
 BOOT_ISP_REPORT = bytes.fromhex(                    # the collection of report 6 in the bootloader's descriptor
     "0600ff0901a1018506150025ff190129027508960108b102c0")
 ISP_TIMEOUT = 10                         # seconds to wait for ISP mode after 05 75
@@ -170,7 +171,7 @@ def id_list(ids, sep):
 
 def load_image(path):
     """Return (firmware region of FW_SIZE bytes, padded with 0x00, info). Exit if the image fails a check."""
-    if path.lower().endswith((".hex", ".ihx")):
+    if path.lower().endswith(HEX_EXTS):
         data = read_ihex(path)
         if not data:
             raise SystemExit("%s: no data" % path)
@@ -697,6 +698,9 @@ def do_flash(a):
     wait_app(port, ids)
 
 def do_backup(a):
+    if a.out.lower().endswith(HEX_EXTS):
+        raise SystemExit("%s: backups are saved as binary, but check and flash read files whose names end in .hex or "
+                         ".ihx as Intel HEX; use a name that ends in .bin" % a.out)
     if os.path.exists(a.out):
         raise SystemExit("%s exists; refusing to overwrite it" % a.out)
     b = find_board()
