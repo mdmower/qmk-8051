@@ -593,8 +593,9 @@ def replug(port, why="Erased.", ids=None):
     erased = ids is None
     print("\n%s Unplug the keyboard, then plug it in again.%s" % (
         why, " The bootloader starts at power-up now." if erased else ""), flush=True)
-    others = {h[2] for h in usb_devices({ISP_ID}) if h[2] != port}
-    used = {h[2] for h in usb_devices() if h[2] != port}
+    now = usb_devices()
+    others = {h[2] for h in now if (h[0], h[1]) == ISP_ID and h[2] != port}
+    used = {h[2] for h in now if h[2] != port}
     advice = ("The flash is erased, so the chip starts the bootloader at every power-up; run the flash again" if erased
               else "The image may be complete, so a power-up may start the firmware and not the bootloader. If the "
                    "firmware does not work, start the bootloader (QMK: hold Esc while plugging in; or hold P1.5 low at "
@@ -605,14 +606,16 @@ def replug(port, why="Erased.", ids=None):
             raise SystemExit("the bootloader is still connected after %d s. %s." % (REPLUG_TIMEOUT, advice))
         time.sleep(0.25)
     while time.monotonic() < deadline:
-        back = [h for h in usb_devices({ISP_ID}) if h[2] not in others]
+        # Scan once per poll. Separate scans for the bootloader and for all devices have a race: if the bootloader
+        # appears between them, only the second scan sees it and misreports it as another device at port.
+        now = usb_devices()
+        back = [h for h in now if (h[0], h[1]) == ISP_ID and h[2] not in others]
         if len(back) == 1:
             time.sleep(0.5)                              # the interface appears after the device
             return back[0]
         if len(back) > 1:
             raise SystemExit("%d bootloaders came back (USB %s); refusing. %s with only this keyboard connected."
                              % (len(back), ", ".join(h[2] for h in back), advice))
-        now = usb_devices()
         other = [h for h in now if h[2] == port]
         if not erased:
             other += [h for h in now if h[2] not in used and (h[0], h[1]) in ids]
