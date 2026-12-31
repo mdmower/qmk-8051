@@ -335,6 +335,7 @@ class Isp:
         print("device  : WCH bootloader at USB %s (%s), bcdDevice %s, bulk OUT 0x%02x, IN 0x%02x" % (
             self.port, node, usb_bcd(hit[3]), EP_OUT, self.ep_in), flush=True)
         self.key = None
+        self.config = b""
 
     def close(self):
         if self.fd is None:
@@ -360,10 +361,13 @@ class Isp:
         return rep
 
     def read_config(self):
-        """READ_CONFIG (A7) with mask 1f: (bBOOT_LOAD, BTVER, UID). bBOOT_LOAD is set after a power-up entry and
-        clear after a call from the firmware. The command also sets bCODE_WE, which the writes need."""
+        """Send READ_CONFIG (A7) with mask 1f and return (bBOOT_LOAD, BTVER, UID). bBOOT_LOAD is set on power-up entry
+        and clear when entered from firmware. The command also sets bCODE_WE, which writes require. self.config saves
+        only the first reply of the session, since the checker leaves its result only in the first reply after it
+        runs."""
         rep = self.xfer(0xA7, bytes([0x1f, 0]))
-        self.config = rep
+        if not self.config:
+            self.config = rep
         if rep[4] != 0x1f or len(rep) < 30:
             raise IspError("READ_CONFIG reply %s" % rep.hex(" "))
         return bool(rep[10] & BOOT_LOAD), rep[18:22], rep[22:30]
@@ -443,8 +447,24 @@ def open_isp(poll, wait=False):
 
 # --- flash ----------------------------------------------------------------------------------------------------
 def start_session(isp):
-    """READ_CONFIG, IDENTIFY, ISP_KEY; return (bBOOT_LOAD, readable, UID)."""
+    """Run READ_CONFIG until two consecutive replies report the same UID (at most three tries; raise IspError if the
+    second and third still disagree), then run IDENTIFY and ISP_KEY with that UID. Return (bBOOT_LOAD, readable, UID),
+    taking bBOOT_LOAD from the first reply.
+
+    Right after the bootloader starts, the first reply can contain stale bytes from earlier replies in place of the
+    UID. The bootloader derives its key from the real UID, so using those bytes gives the script a different key.
+    set_key() catches the mismatch unless the XOR of the two UID sums is a multiple of 0x20. If it is a nonzero
+    multiple, PROGRAM writes wrong bytes while VERIFY still passes, because the bootloader decodes both with the same
+    key."""
     boot_load, btver, uid = isp.read_config()
+    for _ in range(2):
+        uid2 = isp.read_config()[2]
+        if uid2 == uid:
+            break
+        uid = uid2
+    else:
+        raise IspError("the bootloader reported a different UID in each of 3 READ_CONFIG replies, the last %s"
+                       % uid.hex(" "))
     readable = isp.identify()
     isp.set_key(uid)
     print("  session  UID %s, BTVER %s, bBOOT_LOAD %d (%s), IDENTIFY %s" % (
@@ -454,10 +474,8 @@ def start_session(isp):
     return boot_load, readable, uid
 
 
-def check_uid(isp, uid2, uid, advice=""):
-    """Exit unless uid2, from the first reply of a new session, is uid."""
-    if uid2 != uid:
-        uid2 = isp.read_config()[2]                      # one first reply of a session has shown other bytes
+def check_uid(uid2, uid, advice=""):
+    """Exit if the confirmed UID from a new session (uid2) does not match uid."""
     if uid2 != uid:
         raise SystemExit("the chip that came back has UID %s, not %s: another keyboard. Nothing was written to it.%s"
                          % (uid2.hex(" "), uid.hex(" "), advice))
@@ -560,7 +578,7 @@ def run_checker(isp, uid, ids, state):
             isp = Isp(hit)
             boot_load, readable, uid2 = start_session(isp)
             result = bytes(8) if replugged else isp.config       # a power-up erases the result of the checker
-            check_uid(isp, uid2, uid)
+            check_uid(uid2, uid)
             if readable:
                 return None, isp, True
             if result[6] == CHECKER_ERROR:
@@ -674,8 +692,8 @@ def do_flash(a):
                 isp.close()
                 isp = Isp(replug(isp.port))
                 boot_load, readable, uid2 = start_session(isp)
-                check_uid(isp, uid2, uid, " The erased keyboard starts the bootloader at every power-up; plug in only "
-                                          "that one and run the flash again.")
+                check_uid(uid2, uid, " The erased keyboard starts the bootloader at every power-up; plug in only "
+                                     "that one and run the flash again.")
                 if not readable:
                     raise SystemExit("IDENTIFY fails after the power-up entry too, so a write could not be "
                                      "verified. Nothing was written. The flash is erased: the chip starts the "
