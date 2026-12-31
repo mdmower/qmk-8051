@@ -23,14 +23,17 @@ Bootloader commands (SET_FEATURE, report ID 5, 6 bytes: 05 cmd lo hi 00 00) and 
 Safety:
   * Never writes the bootloader: only 30 pages from 0x0000 (0x0000-0xEFFF) are written, and the bootloader itself does
     not write above 0xEFFF.
-  * Image checks: an LJMP at 0x0000 to an address below 0xEFFB, zeros at 0xEFFB-0xEFFF, 0xA5 at the seven reserved
-    ranges 0x10F0-0x1107, 0x30F0-0x3107, ... 0xD0F0-0xD107 (an instruction that accesses external RAM fails at
-    0x10FE-0x1107 and at the same offset of the other 8 KB blocks, Sinowealth), nothing at or above 0xF000 (the
-    firmware region of a full 64 KB backup is used), and the jump into the ISP bootloader (clr EA, mov B,#0xA5,
-    mov A,#0x5A, ljmp 0xFF00) somewhere in the image, so that a flashed image that starts can enter ISP mode again.
-    A full 64 KB backup with a known ISP bootloader at 0xF000 is a board's own firmware, so its reserved ranges are not
-    checked: vendor firmware can store data there (for example, the K686 Pro stock firmware keeps key-table entries at
-    0xD0F0-0xD107), and only code in those ranges fails.
+  * Image checks: the image must contain an LJMP at 0x0000 targeting 0x0003-0xEFFA outside the reserved ranges, zeros
+    at 0xEFFB-0xEFFF, 0xA5 in the seven reserved ranges (0x10F0-0x1107, 0x30F0-0x3107, ..., 0xD0F0-0xD107), nothing at
+    or above 0xF000 (for a full 64 KB backup, only the firmware region is used), and the ISP-entry sequence (clr EA,
+    mov B,#0xA5, mov A,#0x5A, ljmp 0xFF00) so the firmware can re-enter ISP mode once it starts. Per Sinowealth,
+    instructions that access external RAM fail at 0x10FE-0x1107 and at the same offset in the other 8 KB blocks. In
+    flash, 0x0000-0x0002 hold the bootloader's LJMP 0xF000 and the reserved ranges hold 0xA5 (the OVL reset opcode); a
+    reset LJMP into either skips firmware startup, prevents USB from starting, and leaves the board recoverable only
+    with an ICP adapter. Full 64 KB backups with a known ISP bootloader at 0xF000 are assumed to be a board's own
+    firmware, so neither the reserved ranges nor reset LJMP targets inside them are checked: vendor firmware can store
+    data there (for example, K686 Pro stock firmware keeps key-table entries at 0xD0F0-0xD107), and only code in those
+    ranges fails.
   * Before the erase, reads the bootloader's first page and checks its first instructions: the transfer report, its page
     size, and the bootloader are checked before anything is written.
   * After the write, reads 0x0000-0xEFFF back and compares it with the image; 55 (enable) and 5A (reboot) are sent only
@@ -198,6 +201,9 @@ def load_image(path):
                          "LJMP at 0x0000" % (path, MARKER))
     if entry >= MARKER:
         raise SystemExit("%s: LJMP at 0x0000 leads to 0x%04X, outside the firmware" % (path, entry))
+    if entry < 3:
+        raise SystemExit("%s: LJMP at 0x0000 leads to 0x%04X, into the bootloader's own LJMP 0x%04X at 0x0000-0x0002 "
+                         "in flash; the board would not start the firmware" % (path, entry, FW_SIZE))
     if any(img[MARKER:]):
         raise SystemExit("%s: 0x%04X-0x%04X are not zero (%s); the bootloader keeps its marker and the firmware's "
                          "reset vector there" % (path, MARKER, FW_SIZE - 1, img[MARKER:].hex(" ")))
@@ -210,6 +216,11 @@ def load_image(path):
         raise SystemExit("%s: 0x%04X-0x%04X is not all 0xA5 (%s); an instruction that accesses external RAM fails at "
                          "these code addresses (Sinowealth), so the 24 bytes from 0x10F0 of every 8 KB block must hold "
                          "0xA5 and no code" % (path, bad[0], bad[0] + RESERVED_LEN - 1, img[bad[0]:bad[0] + RESERVED_LEN].hex(" ")))
+    hit = [a for a in RESERVED if a <= entry < a + RESERVED_LEN]
+    if hit and not backup:
+        raise SystemExit("%s: LJMP at 0x0000 leads to 0x%04X, into the reserved range 0x%04X-0x%04X, which holds 0xA5 "
+                         "(the OVL reset opcode); the board would reset at every start and not run the firmware"
+                         % (path, entry, hit[0], hit[0] + RESERVED_LEN - 1))
     sha = hashlib.sha256(img).hexdigest()
     info = {"path": path, "full": full, "used": used, "entry": entry, "jump": jump, "sha256": sha,
             "unchecked": bad if backup else [], "usb_ids": usb_ids_in(img)}
