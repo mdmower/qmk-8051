@@ -24,9 +24,11 @@ Many Redragon keyboards come in multiple hardware revisions, such as wireless va
 
 ## Download
 
-Prebuilt firmware for every supported keyboard is on the [releases page](https://github.com/mdmower/qmk-8051/releases). A release only includes keyboards that changed, so look for the newest one with a zip for your keyboard. The zip has everything you need to back up your keyboard, flash QMK, and set up VIA, so you can skip setting up the build environment and cloning this repository in [Prerequisites](#prerequisites).
+You can download prebuilt firmware for every supported keyboard from the [releases page](https://github.com/mdmower/qmk-8051/releases). Each release only includes keyboards that changed, so look for the latest release with a zip for your keyboard. Flash the `via` firmware to remap keys in your browser, or the `default` firmware for the standard layout.
 
-Unzip the file, open a terminal in that folder, and follow [Getting Started](#getting-started) (skipping step 2). Flash the `via` firmware to remap keys in your browser, or the `default` firmware for the standard layout.
+The recommended way to back up and flash your keyboard is the [QMK-8051 Flash Tool](https://github.com/mdmower/qmk-8051-flash-tool), a desktop app and command-line tool for Windows and Linux that doesn't require Python. It backs up your stock firmware before flashing QMK, can keep your settings when you update QMK, and lets you restore a stock backup later. With the app, you can skip [Prerequisites](#prerequisites) and [Getting Started](#getting-started). Check the app's readme for the download, as well as Windows driver setup for CH555 keyboards.
+
+If you'd rather use the Python scripts, start with [Prerequisites](#prerequisites). You can skip setting up the build environment and cloning this repository, since the zip already has everything you need to back up your keyboard, flash QMK, and set up VIA. Then unzip the file, open a terminal in that folder, and follow [Getting Started](#getting-started), skipping step 2.
 
 ## Prerequisites
 
